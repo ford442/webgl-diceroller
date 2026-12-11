@@ -1,17 +1,63 @@
+import * as THREE from 'three';
 import { getWasmEngine, loadHullForDie } from '../wasm/PhysicsBridge.js';
 import { TABLE_SURFACE_Y } from '../core/SceneMetrics.js';
 import { spawnedDice, clearSpawnedDice, allocateAudioBodyId } from './DiceState.js';
-import {
-    getDieSides,
-    isUsingWasmPhysics,
-    getSecureRandom,
-    estimateInertiaScalar,
-} from './DicePhysicsPresets.js';
+import { getDieSides, isUsingWasmPhysics, estimateInertiaScalar } from './DicePhysicsPresets.js';
 import { presetForShape } from 'dice-core/wasm/physicsPresets';
 import { acquireDiceMesh, ensureDressedTemplate, releaseDiceMesh } from './DiceModels.js';
 import { getDieShape } from './DiceSetRuntime.js';
 
 /** @typedef {import('../types/dice').SpawnedDie} SpawnedDie */
+
+/** Gap left under a resting die so it starts just touching the table. */
+const REST_CLEARANCE = 0.005;
+const REST_SPACING = 2.4;
+const REST_COLUMNS = 6;
+
+const _up = new THREE.Vector3(0, 1, 0);
+const _down = new THREE.Vector3(0, -1, 0);
+const _v = new THREE.Vector3();
+
+/** Grid slot for die `index` of `count`, centred on the dice zone. */
+const restingSlot = (index: number, count: number) => {
+    const cols = Math.min(REST_COLUMNS, Math.max(1, count));
+    const rows = Math.ceil(count / cols);
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const inRow = row === rows - 1 ? count - row * cols : cols;
+    return {
+        x: (col - (inRow - 1) / 2) * REST_SPACING,
+        z: (row - (rows - 1) / 2) * REST_SPACING,
+    };
+};
+
+/**
+ * Orientation that lays a die flat with its highest face reading up. A d4
+ * reads its bottom face, so that face goes down instead.
+ */
+const restingQuaternion = (template: any, type: string, out: THREE.Quaternion) => {
+    out.identity();
+    const normals: THREE.Vector3[] | undefined = template?.userData?.faceNormals;
+    const values: number[] | undefined = template?.userData?.faceValues;
+    if (!normals?.length || !values?.length) return out;
+    let best = 0;
+    for (let i = 1; i < normals.length; i++) if ((values[i] ?? 0) > (values[best] ?? 0)) best = i;
+    const normal = normals[best];
+    if (!normal) return out;
+    return out.setFromUnitVectors(_v.copy(normal).normalize(), type === 'd4' ? _down : _up);
+};
+
+/** Lowest world-space Y of the die geometry at the mesh's rotation/scale, origin at 0. */
+const lowestLocalY = (template: any, mesh: THREE.Object3D) => {
+    const pos = template?.geometry?.attributes?.position;
+    if (!pos) return -1;
+    let min = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+        _v.fromBufferAttribute(pos, i).multiply(mesh.scale).applyQuaternion(mesh.quaternion);
+        if (_v.y < min) min = _v.y;
+    }
+    return Number.isFinite(min) ? min : -1;
+};
 
 /**
  * @param {import('three').Scene} scene
@@ -48,16 +94,13 @@ export const spawnObjects = (scene: any, world: any, config: any = null) => {
         const mesh = acquireDiceMesh(type);
         if (!mesh) return;
 
-        const x = (getSecureRandom() - 0.5) * 4;
-        const y = TABLE_SURFACE_Y + 5.75 + index * 0.5 + getSecureRandom() * 1;
-        const z = (getSecureRandom() - 0.5) * 4;
-
+        // Lay the set out at rest on the velvet: a centred grid, each die
+        // flat on a face (highest value up), its lowest vertex on the
+        // tabletop. Nothing drops or scatters on load; dice move on a throw.
+        const { x, z } = restingSlot(index, diceToSpawn.length);
+        restingQuaternion(template, type, mesh.quaternion);
+        const y = TABLE_SURFACE_Y + REST_CLEARANCE - lowestLocalY(template, mesh);
         mesh.position.set(x, y, z);
-        mesh.rotation.set(
-            getSecureRandom() * Math.PI,
-            getSecureRandom() * Math.PI,
-            getSecureRandom() * Math.PI
-        );
         mesh.updateMatrixWorld(true);
 
         scene.add(mesh);

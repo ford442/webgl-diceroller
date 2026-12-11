@@ -5,10 +5,12 @@ import type { DieShapeId } from '../dice/DiceSetFormat.js';
 export const PHYSICS_GRAVITY = -15;
 
 /**
- * Physics-plane Y forwarded to `engine.init`. Visual tabletop is
- * `THROW_TABLE_SURFACE_Y`; the solver table still uses the historic -2.75.
+ * Physics-plane Y forwarded to `engine.init`: the solver's floor plane sits
+ * exactly on the visual tabletop (`THROW_TABLE_SURFACE_Y`), so a die that
+ * misses a static box, or spawns before they register, lands on the velvet
+ * instead of dropping 3.75 units through it.
  */
-export const PHYSICS_TABLE_Y = -2.75;
+export const PHYSICS_TABLE_Y = 1.0;
 
 /** Half-extents of the WASM table box (matches Table.js 36×36). */
 export const PHYSICS_TABLE_HALF = 18;

@@ -89,7 +89,7 @@ describe('the tavern, extracted to a document', () => {
 
     it('carries the physics numbers that used to be literals in PhysicsBootstrap', () => {
         expect(TAVERN_SCENE.gravity).toBe(-15);
-        expect(TAVERN_SCENE.table).toEqual({ y: -2.75, halfW: 18, halfD: 18 });
+        expect(TAVERN_SCENE.table).toEqual({ y: 1, halfW: 18, halfD: 18 });
     });
 
     it('compiles once: the same document yields the same entry objects', () => {
@@ -189,7 +189,7 @@ describe('choosing a scene', () => {
 describe('physics bounds come from the document', () => {
     it('initialises the engine with the tavern’s numbers by default', async () => {
         await bootstrapPhysics(/** @type {any} */ ({ physics: {} }), TAVERN_SCENE);
-        expect(engine.init).toHaveBeenCalledWith(-15, -2.75, 18, 18);
+        expect(engine.init).toHaveBeenCalledWith(-15, 1, 18, 18);
     });
 
     it('initialises the engine with whatever the loaded document says', async () => {
