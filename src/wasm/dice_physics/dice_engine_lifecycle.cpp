@@ -21,7 +21,7 @@ void poseStaticHull(StaticBody& s) {
 } // namespace
 
 DicePhysicsEngine::DicePhysicsEngine()
-    : gravity_(-15.0f), tableY_(-2.75f), tableHalfW_(18.0f), tableHalfD_(18.0f), nextId_(0) {
+    : gravity_(-15.0f), tableY_(1.0f), tableHalfW_(18.0f), tableHalfD_(18.0f), nextId_(0) {
     // Collision events accumulate until the host drains them, capped at
     // MAX_EVENTS_PER_STEP; reserving the cap keeps step() off the heap.
     events_.reserve(MAX_EVENTS_PER_STEP);

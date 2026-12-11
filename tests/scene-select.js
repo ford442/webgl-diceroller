@@ -74,7 +74,7 @@ function checkChartRoom({ info, fatal }, label) {
     if (fatal.length) fail(`${label}: browser errors ${JSON.stringify(fatal)}`);
     if (info.sceneId !== 'chart-room') fail(`${label}: scene id was ${info.sceneId}`);
     const { gravity, tableY, tableHalfW, tableHalfD } = info.init ?? {};
-    if (gravity !== -15 || tableY !== -2.75 || tableHalfW !== 18 || tableHalfD !== 18) {
+    if (gravity !== -15 || tableY !== 1 || tableHalfW !== 18 || tableHalfD !== 18) {
         fail(`${label}: engine init did not come from the document: ${JSON.stringify(info.init)}`);
     }
     // TavernWalls and Table predate createProp and are unnamed in the graph, so the
@@ -113,7 +113,7 @@ function checkChartRoom({ info, fatal }, label) {
         }
         if (t.info.sceneId !== 'tavern') fail(`fallback: loaded ${t.info.sceneId}, not the tavern`);
         const i = t.info.init ?? { gravity: NaN, tableY: NaN, tableHalfW: NaN, tableHalfD: NaN };
-        if (i.gravity !== -15 || i.tableY !== -2.75 || i.tableHalfW !== 18 || i.tableHalfD !== 18) {
+        if (i.gravity !== -15 || i.tableY !== 1 || i.tableHalfW !== 18 || i.tableHalfD !== 18) {
             fail(`fallback: tavern init changed: ${JSON.stringify(t.info.init)}`);
         }
         if (t.info.tavernHooks.length !== 2) fail('fallback: the tavern has no lamp / gong');

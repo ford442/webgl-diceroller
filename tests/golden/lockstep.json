@@ -2,7 +2,7 @@
     "version": 1,
     "solverRevision": 12,
     "snapshotVersion": 5,
-    "worldHash": "6c4bd4797b1abbf6",
+    "worldHash": "92c740190e4e1b6e",
     "scenarios": [
         {
             "name": "throw-grab-drag-release",
