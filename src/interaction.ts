@@ -12,7 +12,14 @@ import {
     setWasmDieGrabTarget,
     updateWasmDieGrab,
     endWasmDieGrab,
+    adjustWasmGrabHeight,
+    reanchorWasmGrab,
+    preloadThrowRelease,
+    type GrabBounds,
+    type WasmGrabRelease,
 } from './interaction/WasmDieGrab.js';
+import { playPropImpact } from './audio/DiceCollisionAudio.js';
+import { prefersReducedMotion } from './core/AccessibilityPrefs.js';
 import { spawnedProps } from './environment/DynamicPropState.js';
 import { propWasmGrabDriver } from './environment/DynamicPropSync.js';
 import { returnTableToLive } from './dice/ThrowRecord.js';
@@ -73,6 +80,29 @@ let draggedItem: any = null;
 
 const wasmGrab = createWasmDieGrabState();
 
+/**
+ * Where a held die's centre may go: over the felt and clear of the rim, so a throw always
+ * starts from inside the table's (100-unit-tall) physics walls.
+ */
+const HOLD_HALF_EXTENT = 14;
+const HOLD_BOUNDS: GrabBounds = {
+    minX: -HOLD_HALF_EXTENT,
+    maxX: HOLD_HALF_EXTENT,
+    minZ: -HOLD_HALF_EXTENT,
+    maxZ: HOLD_HALF_EXTENT,
+};
+/** Hold height change per normalised-screen unit of vertical drag while Shift is held. */
+const SHIFT_HEIGHT_PER_NDC = 8;
+/** Hold height change per scroll pixel (a 100 px wheel notch is one scene unit). */
+const WHEEL_HEIGHT_PER_PIXEL = 0.01;
+const MAX_WHEEL_STEP = 3;
+
+/** True while Shift-drag is steering height, so the next ordinary move re-anchors the die. */
+let heightMode = false;
+const _holdPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _viewForward = new THREE.Vector3();
+const _planeHit = new THREE.Vector3();
+
 let lastClickTime = 0;
 /** @type {import('three').Object3D | null} */
 let lastClickObject: THREE.Object3D | null = null;
@@ -97,6 +127,15 @@ export const initInteraction = (camera: any, scene: any, physicsWorld: any, hook
     raycaster = new THREE.Raycaster();
     mouse = new THREE.Vector2();
 
+    // The throw's release maths is its own chunk; fetch it while the browser is idle so the first
+    // flick never waits on the network.
+    (globalThis.requestIdleCallback ?? setTimeout)(() =>
+        preloadThrowRelease().then(
+            (mod) => (throwReleaseModule = mod),
+            () => {}
+        )
+    );
+
     // The levitation glow lives in the scene from the start and only changes
     // intensity. Adding or removing a light changes the light count, which makes the
     // renderer rebuild every lit material's pipeline — a multi-second freeze. It
@@ -106,8 +145,17 @@ export const initInteraction = (camera: any, scene: any, physicsWorld: any, hook
 
     return {
         handleDown: (x: number, y: number) => onPointerDown(x, y, camera, scene, hooks),
-        handleMove: (x: number, y: number) => onPointerMove(x, y, camera),
+        handleMove: (x: number, y: number, modifiers: { shift?: boolean } = {}) =>
+            onPointerMove(x, y, camera, modifiers),
         handleUp: () => onPointerUp(hooks),
+        /**
+         * Scroll wheel while a die is held raises / lowers it (high lobs into the tray or
+         * tower). Returns true when the wheel was consumed, so the caller can stop the page
+         * scrolling or zooming.
+         */
+        handleWheel: (deltaY: number, deltaMode = 0) => onWheel(deltaY, deltaMode),
+        /** True while a die is held in a tactile mouse grab. */
+        isHolding: () => draggedItem !== null && wasmGrab.active && wasmGrab.tactile,
     };
 };
 
@@ -189,9 +237,13 @@ function onPointerDown(x: any, y: any, camera: any, scene: any, hooks: any = {})
             hooks.onMotionActivityChange?.(true, 'drag');
             // A held die is kinematic, so the engine never pushes it out of the table:
             // keep it above the felt however far down the cursor goes.
+            heightMode = false;
             startWasmDieGrab(wasmGrab, draggedItem, point, undefined, {
                 surfaceY: TABLE_SURFACE_Y,
+                tactile: true,
+                bounds: HOLD_BOUNDS,
             });
+            updateViewForward(camera);
         }
         return;
     }
@@ -231,10 +283,11 @@ function isDescendant(child: any, parent: any) {
 }
 
 /** @param {number} x @param {number} y @param {import('three').Camera} camera */
-function onPointerMove(x: any, y: any, camera: any) {
+function onPointerMove(x: any, y: any, camera: any, modifiers: { shift?: boolean } = {}) {
     updateMouse(x, y);
 
     const cup = getDiceCupController();
+    const previousY = prevMouse.y;
     if (cup) {
         cup.handlePointerMove(x, y, prevMouse.x, prevMouse.y);
     }
@@ -242,18 +295,63 @@ function onPointerMove(x: any, y: any, camera: any) {
 
     if (!draggedItem) return;
 
+    if (wasmGrab.active && wasmGrab.tactile) {
+        updateViewForward(camera);
+        if (modifiers.shift) {
+            // Shift + drag: vertical motion steers the hold height; the die stays put sideways.
+            adjustWasmGrabHeight(wasmGrab, (y - previousY) * SHIFT_HEIGHT_PER_NDC);
+            heightMode = true;
+            return;
+        }
+    }
+
     const target = projectCursorToDiePlane(camera);
     if (!target) return;
 
     if (wasmGrab.active) {
         setWasmDieGrabTarget(wasmGrab, target);
+        if (heightMode) {
+            // Shift came up and the cursor has moved on: the die snaps to it without that
+            // snap being read as a throw.
+            heightMode = false;
+            reanchorWasmGrab(wasmGrab);
+        }
     }
 }
 
-/** @param {import('three').Camera} camera @returns {import('three').Vector3 | null} */
+function updateViewForward(camera: any) {
+    camera.getWorldDirection(_viewForward);
+    _viewForward.y = 0;
+    if (_viewForward.lengthSq() < 1e-6) {
+        wasmGrab.viewForward = null;
+        return;
+    }
+    _viewForward.normalize();
+    wasmGrab.viewForward = { x: _viewForward.x, y: 0, z: _viewForward.z };
+}
+
+function onWheel(deltaY: number, deltaMode: number): boolean {
+    if (!draggedItem || !wasmGrab.active || !wasmGrab.tactile) return false;
+    // deltaMode 1 is lines, 2 is pages; a line is ~16 px and a page ~400.
+    const pixels = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1);
+    const step = -pixels * WHEEL_HEIGHT_PER_PIXEL;
+    adjustWasmGrabHeight(wasmGrab, Math.max(-MAX_WHEEL_STEP, Math.min(MAX_WHEEL_STEP, step)));
+    return true;
+}
+
+/**
+ * The cursor's point on the plane the held die slides on. A tactile grab slides on a
+ * horizontal plane at its hold height, so the cursor's up / down is depth over the table
+ * (and a flick can go away from the camera); a legacy grab keeps the camera-facing plane.
+ * @param {import('three').Camera} camera @returns {import('three').Vector3 | null}
+ */
 function projectCursorToDiePlane(camera: any) {
     if (!draggedItem) return null;
     raycaster.setFromCamera(mouse, camera);
+    if (wasmGrab.active && wasmGrab.tactile) {
+        _holdPlane.constant = -wasmGrab.holdY;
+        return raycaster.ray.intersectPlane(_holdPlane, _planeHit) ? _planeHit.clone() : null;
+    }
     const plane = new THREE.Plane();
     plane.setFromNormalAndCoplanarPoint(
         camera.getWorldDirection(new THREE.Vector3()),
@@ -268,11 +366,32 @@ function onPointerUp(hooks: any = {}) {
     getDiceCupController()?.handlePointerUp();
 
     if (wasmGrab.active) {
+        const held = draggedItem;
         endWasmDieGrab(wasmGrab, {
-            onReleased: () => hooks.onMotionActivityChange?.(false, 'drag'),
+            onReleased: (release: WasmGrabRelease | null) => {
+                hooks.onMotionActivityChange?.(false, 'drag');
+                if (release && held) cueEnergeticThrow(held, release);
+            },
         });
         draggedItem = null;
+        heightMode = false;
     }
+}
+
+// --- Throw cue ------------------------------------------------------------
+// A high-energy release gets a whoosh and a brief warm glow that follows the die (the logic is
+// `throwCue` in the lazy `throwRelease` chunk). The glow reuses the levitation light (always in
+// the scene; only its colour / intensity change), so it never changes the light count and costs
+// no pipeline rebuild.
+
+const LEVITATION_GLOW_COLOR = 0x0088ff;
+let throwReleaseModule: typeof import('./interaction/throwRelease.js') | null = null;
+
+function cueEnergeticThrow(object: THREE.Object3D, release: WasmGrabRelease) {
+    throwReleaseModule?.throwCue.trigger(
+        { object, release, light: levitationGlow, levitating: levitatingDice.length > 0 },
+        { play: playPropImpact, reducedMotion: prefersReducedMotion() }
+    );
 }
 
 /** @param {number} x @param {number} y */
@@ -287,6 +406,7 @@ export const updateInteraction = (deltaTime: any = 1 / 60) => {
     if (wasmGrab.active) {
         updateWasmDieGrab(wasmGrab, deltaTime);
     }
+    throwReleaseModule?.throwCue.update(deltaTime, levitationGlow, levitatingDice.length > 0);
     updateLevitation();
 };
 
@@ -336,7 +456,7 @@ let levitationGlow: THREE.PointLight | null = null;
 
 function ensureLevitationGlow(scene: any): THREE.PointLight {
     if (!levitationGlow) {
-        levitationGlow = new THREE.PointLight(0x0088ff, 0, 5);
+        levitationGlow = new THREE.PointLight(LEVITATION_GLOW_COLOR, 0, 5);
         // No shadow map: a shadow-casting light costs another depth pass per frame.
         levitationGlow.castShadow = false;
         levitationGlow.name = 'levitationGlow';
@@ -358,7 +478,11 @@ function triggerLevitation(object: any, scene: any, hooks: any = {}) {
 
     setDieWasmKinematic(object, true);
 
-    ensureLevitationGlow(scene).intensity = 5;
+    // A throw's warm glow gives way to levitation's blue one.
+    throwReleaseModule?.throwCue.cancel();
+    const glow = ensureLevitationGlow(scene);
+    glow.color.setHex(LEVITATION_GLOW_COLOR);
+    glow.intensity = 5;
 
     levitatingDice.push({
         object,

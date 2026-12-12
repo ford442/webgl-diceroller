@@ -21,4 +21,5 @@ export const VOICE_HOLD_SECONDS: Record<string, number> = {
     bubble: 0.23,
     bone: 0.19,
     click: 0.2,
+    whoosh: 0.32,
 };

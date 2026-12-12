@@ -28,8 +28,16 @@
     --hud-z-history: 1080;
     --hud-z-history-toggle: 1085;
     --hud-z-fairness: 1090;
+    /* Height the roll bar takes at the bottom; the results HUD sits above it. */
+    --hud-roll-dock-h: 64px;
+    /* Room kept above the roll bar for the Current Roll HUD (and the results overlay's base). */
+    --hud-results-h: 76px;
     --hud-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
     --hud-font-display: 'Palatino Linotype', 'Book Antiqua', Palatino, serif;
+}
+
+#canvas-container[data-hud-touch='true'] {
+    --hud-roll-dock-h: calc(max(16px, env(safe-area-inset-bottom)) + 60px);
 }
 
 /* Screen-reader-only text (aria-live regions, etc). */
@@ -135,7 +143,7 @@
     transform: translateY(-50%);
 }
 
-/* One left-edge column for the Dice Case + controls help: below the roll
+/* One left-edge column for left-docked panels (the table game): below the roll
    history toggle, bottom-aligned, scrolling when the window is too short. */
 .hud-left-stack {
     position: absolute;
@@ -166,13 +174,6 @@
     flex-shrink: 0;
     pointer-events: auto;
 }
-/* The Dice Case gives up height first, so the controls help stays readable. */
-.hud-left-stack > .hud-panel--dice-case {
-    flex-shrink: 1;
-    min-height: 120px;
-    overflow-y: auto;
-}
-
 .hud-panel[data-hud-anchor='none'] {
     position: static;
 }
@@ -304,26 +305,122 @@
  * not general enough to be tokens.
  * ------------------------------------------------------------------- */
 
-#dice-controls-panel {
-    max-width: 220px;
-}
-#dice-controls-panel[data-touch='true'] {
-    max-width: min(92vw, 320px);
-    max-height: 42vh;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-}
-
 #dice-help-panel {
     font-size: 12px;
-    max-width: min(92vw, 320px);
 }
 #dice-help-panel[data-touch='true'] {
     font-size: 11px;
 }
 
-.hud-panel--dice-case {
-    width: min(92vw, 220px);
+/* ---------------------------------------------------------------------
+ * Panel dock (PanelDock.ts) — compact pills at the top right; each opens
+ * a panel in one scrolling column under them, so open panels never overlap.
+ * ------------------------------------------------------------------- */
+
+.hud-dock {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: var(--hud-z-panel);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    /* Clear of the 📜 toggle on the left, and of the Current Roll HUD and roll bar below:
+       the panels scroll inside this, they never run underneath them. */
+    max-width: calc(100% - 68px);
+    max-height: calc(100% - 20px - var(--hud-roll-dock-h) - var(--hud-results-h));
+    pointer-events: none;
+}
+.hud-dock[data-touch='true'] {
+    top: 8px;
+    right: 8px;
+}
+
+.hud-dock__pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.hud-dock__pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--hud-bg);
+    box-shadow: var(--hud-shadow);
+    white-space: nowrap;
+    pointer-events: auto;
+}
+.hud-dock[data-touch='true'] .hud-dock__pill {
+    min-width: 44px;
+    height: 44px;
+}
+.hud-dock__pill--open {
+    background: rgba(255, 224, 102, 0.22);
+    color: var(--hud-fg-strong);
+    border-color: var(--hud-fg-strong);
+}
+.hud-dock__icon {
+    font-size: 16px;
+    line-height: 1;
+}
+
+.hud-dock__panels {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(232px, calc(100vw - 20px));
+    min-height: 0;
+    padding: 0 0 4px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    pointer-events: none;
+}
+.hud-dock[data-touch='true'] .hud-dock__panels {
+    width: min(320px, calc(100vw - 72px));
+}
+.hud-dock__panels > .hud-dock__panel {
+    flex-shrink: 0;
+    width: 100%;
+    pointer-events: auto;
+}
+/* `.hud-panel { display: flex }` would otherwise beat the `hidden` attribute. */
+.hud-dock__panels > [hidden] {
+    display: none !important;
+}
+
+.hud-dock__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+/* A compact viewport keeps only one panel open, and its pills shrink to icons. */
+@media (max-width: 719px) {
+    .hud-dock__label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+    .hud-dock__pill {
+        width: 38px;
+        padding: 0;
+    }
+    .hud-dock[data-touch='true'] .hud-dock__pill {
+        width: 44px;
+    }
 }
 
 .hud-dice-case-preview {
@@ -444,6 +541,10 @@
     text-align: center;
 }
 
+/* Above the Current Roll HUD and the roll bar, not behind them. */
+.hud-panel.hud-panel--session-strip {
+    bottom: calc(var(--hud-roll-dock-h) + var(--hud-results-h) + 8px);
+}
 .hud-panel--session-strip {
     z-index: 12;
     font-size: 12px;
@@ -516,7 +617,7 @@
  * ------------------------------------------------------------------- */
 
 #dice-hud-panel {
-    bottom: 12px;
+    bottom: var(--hud-roll-dock-h);
     gap: 4px;
     align-items: center;
     padding: 8px 12px 10px;
@@ -541,7 +642,7 @@
 
 .hud-panel--results-overlay {
     position: absolute;
-    bottom: 88px;
+    bottom: calc(var(--hud-roll-dock-h) + var(--hud-results-h));
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -746,27 +847,35 @@
 }
 
 /* ---------------------------------------------------------------------
- * Roll-all dock (touch devices only — floats independently of the panel).
+ * Roll bar — the one control that is always on screen, on every device.
  * ------------------------------------------------------------------- */
 
 .hud-roll-dock {
     position: absolute;
     left: 50%;
-    bottom: max(16px, env(safe-area-inset-bottom));
+    bottom: 12px;
     transform: translateX(-50%);
     z-index: calc(var(--hud-z-panel) + 1);
 }
+#canvas-container[data-hud-touch='true'] .hud-roll-dock {
+    bottom: max(16px, env(safe-area-inset-bottom));
+}
 
 .hud-roll-dock .hud-btn {
-    min-height: 52px;
-    min-width: min(72vw, 280px);
-    font-size: 18px;
+    min-height: 44px;
+    min-width: min(60vw, 180px);
+    font-size: 16px;
     font-weight: bold;
     border-radius: 999px;
     border: 1px solid rgba(255, 153, 51, 0.65);
     background: rgba(255, 153, 51, 0.92);
     color: #1a1008;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+#canvas-container[data-hud-touch='true'] .hud-roll-dock .hud-btn {
+    min-height: 52px;
+    min-width: min(72vw, 280px);
+    font-size: 18px;
 }
 
 /* ---------------------------------------------------------------------

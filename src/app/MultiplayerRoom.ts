@@ -62,14 +62,25 @@ export async function startMultiplayer(
     multiplayerRef.current = session;
     app.multiplayer = session;
 
-    const panelParent = document.getElementById('dice-controls-panel');
-    if (panelParent) {
+    // The panel lives in the HUD dock (a pill, closed until opened). A `?room=` deep link
+    // opens it for this visit so the join status is visible, without saving that choice.
+    const dock = app.ui?.dock ?? null;
+    if (dock) {
         const mpPanel = createMultiplayerPanel({
-            parent: panelParent,
+            parent: null,
             touchUi: isTouchPrimaryDevice(),
             onCreate: () => session.createAndHost(),
             onJoin: (code: string) => session.joinRoom(code),
             onLeave: () => session.leave(),
+        });
+        dock.add({
+            id: 'multiplayer',
+            title: 'Multiplayer',
+            label: 'Room',
+            icon: '👥',
+            el: mpPanel.root,
+            order: 40,
+            openNow: roomParam ? true : undefined,
         });
         session.onStatus((state) => mpPanel.updateStatus(state));
         if (roomParam) {

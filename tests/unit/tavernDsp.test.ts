@@ -85,7 +85,7 @@ describe('voice recipes', () => {
         expect(voiceDuration(spec)).toBeLessThanOrEqual(VOICE_HOLD_SECONDS[kind]);
     });
 
-    it.each(['gong', 'bell', 'bubble', 'bone', 'click'])(
+    it.each(['gong', 'bell', 'bubble', 'bone', 'click', 'whoosh'])(
         '%s prop fits its hold time',
         (surface) => {
             const spec = buildPropVoice(surface, { volume: 1, pitch: 1 }, createRng(3));

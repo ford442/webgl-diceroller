@@ -28,9 +28,9 @@ webgl-diceroller/
 │   ├── dice.js                 # Dice public API barrel (implementation under src/dice/)
 │   ├── core/                   # FrameScheduler, LoadingTiers, BootTrace / SpawnBudget / ShaderPrecompile, RendererFactory (+ PixelRatioPolicy, WebGpuDevice, WebGlContext, RendererRecovery), textures, culling
 │   ├── interaction.js          # Mouse/raycaster interaction (drag, levitate)
-│   ├── interaction/            # Dice cup / tower / tray / jail + shared WasmDieGrab helper
+│   ├── interaction/            # Dice cup / tower / tray / jail + shared WasmDieGrab helper + throwKinematics (pure throw maths)
 │   ├── xr/                     # WebXR: seated VR (?xr), AR table placement (?ar), hands, world-space chrome
-│   ├── ui.js                   # DOM-based UI controls and crosshair
+│   ├── ui.js                   # DOM-based UI controls (panel dock, roll bar) and crosshair
 │   ├── scenes/                 # Scene documents (data): tavern, chart-room; ?scene= picks one
 │   ├── shaders/                # Shader graphs, built as GLSL (WebGL) and TSL (WebGPU)
 │   │   ├── graph/ShaderKit.js  # One op vocabulary, GLSL-string + TSL-node backends
@@ -172,7 +172,7 @@ A scene is a **document**, not code: [`src/scenes/SceneDocument.ts`](src/scenes/
 - **Room reverb:** `src/audio/roomImpulse.ts` generates a ~0.6 s velvet-room IR (decaying darkened noise + early reflections) per session for a `ConvolverNode` send. Disabled by the `mobile` / `xr` profiles and `?no-reverb`; those profiles also drop `maxVoices` to 4 (`setQualityProfile`, called from the adaptive-quality hooks).
 - Collision events from WASM (`pollPhysicsCollisionEvents`) are enriched in `dice.js` (`enrichCollisionEventForAudio`) with world position, die sides, and surface hints before playback.
 - Kinetic energy `E_k = 1/2*m*v^2 + 1/2*I*omega^2` drives volume and brightness (`impactLevels` in `tavernDsp.ts`); material voices distinguish die-on-die clack, velvet table thump, leather cup rattle, wood, metal/glass props. Die sides map to pitch (d20 lower than d4).
-- Prop one-shots (gong, bell, cauldron bubble, skull bone knock, lamp click) and flute notes go through the same worklet, so voice caps apply to them too.
+- Prop one-shots (gong, bell, cauldron bubble, skull bone knock, lamp click, the throw `whoosh`) and flute notes go through the same worklet, so voice caps apply to them too.
 - Ambient bed: looping room rumble, irregular fire crackle, rare wood creak; louder in pointer-lock FPS mode via `setAmbientIntensity`.
 - Master volume slider + mute toggle in `ui.js` (persisted in `localStorage`). Hard impacts near the billiard lamp trigger a shade jiggle + faint chain click.
 - Audio starts suspended and resumes on the first pointer or key event. Under `?test` the engine's noise/jitter PRNG is seeded deterministically.
@@ -222,7 +222,7 @@ A scene is a **document**, not code: [`src/scenes/SceneDocument.ts`](src/scenes/
 
 - `initInteraction(camera, scene, physicsWorld)` — sets up `Raycaster`, pre-warms shaders for levitation effects (hidden sphere + light at y=-1000, compiled then disposed after 500ms). The `physicsWorld` param is unused, kept for call-site compatibility.
 - `registerInteractiveObject(mesh, callback)` — API for static props (e.g., lamp, skull, gong) to receive click events.
-- Left-click on a die starts WASM kinematic drag by default (`setDieKinematic` + `setDieVelocity` toward the cursor). Mouse movement updates the die inside the WASM worker.
+- Left-click on a die starts a **tactile** WASM kinematic grab (`setDieKinematic`, driven by transform). The die lifts off the felt and slides on a horizontal plane at its hold height — **scroll wheel** or **Shift + vertical drag** raises / lowers it for high lobs, and it stays over the table while held. On release the throw comes from a ~90 ms recency-weighted pointer trail (a brief pause before mouse-up keeps most of the flick), a flick away from the camera is lofted into an arc, and swirling the die builds orbital speed plus spin: both a linear impulse and an `applyTorqueImpulse`. High-energy throws play a soft procedural `whoosh` and a brief warm glow. The maths is pure (`src/interaction/throwKinematics.ts` + the lazy `throwRelease.ts`, all numbers in `THROW_TUNING`); XR grabs and dynamic props keep the older per-frame release. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Tactile mouse throws).
 - Double-clicking a die (within 300ms) triggers **levitation** in WASM: the die rises with a blue glow (`0x0088ff` PointLight), spins, then is released with a random throw after 1.5s.
 - **Dice cup (`DiceCup` prop):** WASM-only scoop/shake/pour ritual. Click the cup to scoop nearby dice, hold and wiggle to rattle (interior container planes + muffled leather audio), release or press `T` to pour onto the velvet zone. Cup pours use `seed = null` and are excluded from share URLs. Test hook: `window.__app.interactables.diceCup`.
 - **Dice tower (`DiceTower` prop):** WASM-only hopper drop. Click the tower (or `interactables.diceTower.drop()`) to pose every spawned die at the hopper mouth and send it down the zig-zag chute into the catch tray. Unlike a cup pour, a drop **is** a seeded roll: pose, lateral kick and tumble all come from the engine PRNG via the `seededHopperDrop` worker command, so a drop mints a seed, shares as `?seed=…&v=2&src=tower`, and replays identically for a guest in a `?room=`. Geometry lives in [`src/environment/diceTowerLayout.ts`](src/environment/diceTowerLayout.ts) so the headless replay harness loads the same chute the tavern builds; every ramp leaves `CHUTE_MIN_CLEARANCE` (2.4, above a d20's 2.22 circumscribed diameter) to the opposite wall, checked by `computeChuteClearances()` in a unit test. Test hook: `window.__app.interactables.diceTower`.
@@ -236,9 +236,8 @@ A scene is a **document**, not code: [`src/scenes/SceneDocument.ts`](src/scenes/
 
 ### `src/ui.js`
 
-- `initUI(onUpdateDice, onRollAll)` — creates a DOM overlay in the top-right with number inputs for each dice type (d4–d20, range 0–10) and a "Roll All" button.
+- `initUI(onUpdateDice, onRollAll, …)` — builds the HUD's controls and returns `{ dock, updateCounts, updateLayoutStatus }`. **Nothing but the canvas, the Current Roll HUD, the Roll All button and the dock's pills is open on first load.** Roll All is a pill-shaped button at the bottom centre on every device (`.hud-roll-dock`). Everything else is a panel the player opens from a pill at the top right (a `PanelDock`, `src/ui/PanelDock.ts`): **Dice & Presets** (`#dice-controls-panel`: counts, presets, notation, system, share roll, volume), **Dice Case** (starts closed; its code is a lazy chunk and its preview GL context exists only while open), **Table Layout** (`#table-layout-panel`: density, theme, New Table, Copy Table Link), **Room** (multiplayer, only when a signaling URL resolves) and **Controls** (`#dice-help-panel`, Left Click grab, Right Click FPS mode, WASD, ESC, R, …). Open / closed state is saved in `localStorage` (`diceRoller.panels.v1`, `src/ui/panelPrefs.ts`); on a compact viewport (≤719 px) only one panel — including the 📜 history — is open at a time. Add a new panel with `createHudPanel({ anchor: 'none', parent: null })` + `dock.add(...)`, not a new absolutely positioned box. Closed panels stay in the DOM (`hidden`), so ids such as `#dice-count-d6` resolve regardless. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (HUD dock).
 - `createCrosshair()` — creates a centered circular crosshair for FPS mode.
-- Adds a controls help panel in the bottom-left explaining Left Click (grab), Right Click (FPS mode), WASD, ESC, and R (roll).
 
 ### Environment System
 
@@ -522,7 +521,8 @@ npm run verify:perf-soak      # 200 rolls of 20 dice on a production build: fram
 npm run verify:cache-headers -- <url>   # Cache-Control / content-type per path class against the documented policy (docs/DEPLOYMENT.md)
 npm run verify:boot-budget    # cold then warm load of `/` on SwiftShader: fails if the main thread is blocked past BOOT_TASK_BUDGET_MS (default 2000) before `ready`; writes boot-budget/report.json + Chromium traces (CI uploads them)
 npm run test:scene-select     # ?scene=chart-room builds its own props, inits physics from its document, replays a seeded throw; an unknown id falls back to the tavern (needs WASM)
-npm run test:a11y             # axe accessibility scan
+npm run test:a11y             # axe accessibility scan (opens every dock panel first)
+npm run test:panel-dock       # HUD dock: first load shows only HUD + roll button + pills, no overlap on desktop / phone, Dice Case preview GL only while open, state persists across reload (no WASM needed)
 npm run test:audio-worklet    # AudioWorklet graph: fixed size, no main-thread oscillators, audible (no WASM needed)
 npm run test:unit             # vitest: `dice-core` project (node env) + `app` project (happy-dom)
 npm run test:core             # just packages/dice-core/test — WASM tests skip locally without a build, fail under $CI

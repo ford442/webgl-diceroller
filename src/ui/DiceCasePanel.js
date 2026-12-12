@@ -28,16 +28,18 @@ const DICE_TYPES = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'];
  * @param {() => object|null} [hooks.getQualityProfile]
  */
 export function createDiceCasePanel(hooks) {
+    // Closed until the player opens it (the dock's pill drives `setOpen`). While it is
+    // closed nothing renders: the preview's GL context is only created on the first
+    // `updatePreview` of an open panel, and is released again on close.
     const hudPanel = createHudPanel({
         id: 'dice-case-panel',
         ariaLabel: 'Dice case',
-        anchor: 'left-stack',
-        stackOrder: 0,
-        title: 'Dice Case',
-        collapsible: true,
+        anchor: 'none',
+        parent: null,
+        collapsed: true,
         className: 'hud-panel--dice-case',
     });
-    const { el: panel, body, collapseButton: collapseBtn } = hudPanel;
+    const { el: panel, body } = hudPanel;
 
     const previewCanvas = document.createElement('canvas');
     previewCanvas.width = 160;
@@ -128,13 +130,6 @@ export function createDiceCasePanel(hooks) {
     body.appendChild(hint);
 
     let previewRenderer = null;
-    collapseBtn.title = 'Collapse dice case';
-    hudPanel.setCollapsed(false);
-    const baseSetCollapsed = hudPanel.setCollapsed;
-    hudPanel.setCollapsed = (next) => {
-        baseSetCollapsed(next);
-        if (next) disposePreviewRenderer();
-    };
 
     [typeSelect, presetSelect, styleSelect, bodyColorInput, pipColorInput].forEach((el) => {
         el.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -171,6 +166,8 @@ export function createDiceCasePanel(hooks) {
         previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
         previewRenderer.setPixelRatio(1);
         previewRenderer.setSize(previewCanvas.width, previewCanvas.height, false);
+        // Observable by tests: the preview owns a GL context only while this is set.
+        previewCanvas.dataset.live = 'true';
         return previewRenderer;
     }
 
@@ -179,6 +176,7 @@ export function createDiceCasePanel(hooks) {
         previewRenderer.dispose();
         previewRenderer.forceContextLoss?.();
         previewRenderer = null;
+        delete previewCanvas.dataset.live;
     }
 
     let previewMesh = null;
@@ -209,6 +207,8 @@ export function createDiceCasePanel(hooks) {
     }
 
     function rebuildPreviewMesh() {
+        // Closed: build nothing (no clone, no WebGL-twin materials); opening rebuilds.
+        if (hudPanel.isCollapsed()) return;
         if (previewMesh) {
             previewScene.remove(previewMesh);
             previewMesh = null;
@@ -263,9 +263,22 @@ export function createDiceCasePanel(hooks) {
     });
 
     syncControlsFromConfig();
-    rebuildPreviewMesh();
 
     return {
+        /** The panel's root, for the dock to host. */
+        el: panel,
+        /** The content, for a host that mounts it itself (`LoadingTiers` loads the panel lazily). */
+        body,
+        isOpen: () => !hudPanel.isCollapsed(),
+        /** Open / close the panel. Closing frees the preview's GL context. */
+        setOpen(open) {
+            hudPanel.setCollapsed(!open);
+            if (open) {
+                rebuildPreviewMesh();
+            } else {
+                disposePreviewRenderer();
+            }
+        },
         setSelectedType(type) {
             if (!DICE_TYPES.includes(type)) return;
             selectedType = type;

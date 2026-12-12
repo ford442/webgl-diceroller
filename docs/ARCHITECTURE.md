@@ -106,6 +106,16 @@ The replay of a roll is the throw, not its pixels: `(seed, dice, kind)` plus the
 - **Not yet:** clip export (WebCodecs + a lazily imported `mediabunny` muxer, rendering offscreen frames rather than recording the live canvas) and a timeline over a whole Farkle hand. Both are consumers of `seek`.
 - Test hook: `window.__app.theatre` (`getState`, `seek`, `play`, `pause`, `live`, `skip`) and `__app.seekRoll(tick)` → `{ tick, ids, transforms }` or null. Tests: `packages/dice-core/test/replaySeek.test.ts` (seek twice is identical, a seek to the settle is the live roll, exit restores the world; WASM), the native `restoreMotionState` cases in `solver_tests.cpp`, `tests/unit/rollTheatre.test.ts`, and `npm run test:roll-theatre` (browser: crit cam + skip, seek twice, play then live, refused mid-roll).
 
+### HUD dock: progressive disclosure
+
+First load shows the tavern, the **Current Roll** HUD, the **Roll All** button and a row of compact **pills** at the top right (🎲 Dice, 🎨 Case, 🗺️ Layout, ❓ Controls, and 👥 Room when a signaling URL resolves) beside the 📜 Roll Chronicle toggle. Nothing else is open. Each pill opens one panel; the dock is the only thing that knows how.
+
+- **[`PanelDock.ts`](../src/ui/PanelDock.ts)** owns the pill row and one scrolling flex column for the open panels. `dock.add({ id, title, label, icon, el, order, onOpenChange })` takes a `createHudPanel({ anchor: 'none', parent: null })`, gives it a title row with a ✕ close button, an Escape handler and a pill (`aria-expanded` / `aria-controls`), and hides it. A panel stays in the DOM while closed (`hidden`), so `#dice-count-d6` and friends keep resolving for scripts and tests. Panels in the one column cannot overlap; the column scrolls when the window is short, and its `max-height` keeps it clear of the results HUD and the roll bar (`--hud-roll-dock-h`, `--hud-results-h` in `hud.css`).
+- **[`panelPrefs.ts`](../src/ui/panelPrefs.ts)** persists `{ [panelId]: open }` under `diceRoller.panels.v1` (every storage access guarded: blocked storage just means "everything starts closed") and holds the overlap rule. The rule is module-level so a panel built anywhere takes part: the dock, the roll history (`main.js`) and the multiplayer panel (a lazy chunk) all `registerPanel`. On a **compact viewport** (`max-width: 719px`, the same breakpoint as the CSS) opening one panel closes the others, and the closes are saved too, so a reload shows what was on screen. Wide viewports keep the dock column and the history side by side.
+- **Who is in the dock.** `ui.js` adds Dice & Presets (counts, presets, notation, system, share, volume), Table Layout and Controls; `LoadingTiers.js` adds the Dice Case; `MultiplayerRoom.ts` adds Room (`openNow` for a `?room=` deep link: open this visit, not saved). `initUI()` returns `{ dock, … }`, reachable as `app.ui.dock`. Roll All is not a panel: it is the one control on screen on every device (`.hud-roll-dock`).
+- **The Dice Case pays nothing while closed.** `setOpen(false)` disposes its preview `WebGLRenderer` (and forces the context loss), and the per-frame `updatePreview` returns before touching GL; opening builds the preview mesh and a context again (`data-live` on the preview canvas says which, for tests). The session strip stays hidden until the table has two or more seats.
+- Tests: `tests/unit/panelDock.test.ts` (starts closed, pills in order, toggle / ✕ / Escape, persistence incl. corrupt and throwing storage, compact exclusivity shared with outside panels) and `npm run test:panel-dock` (browser, no WASM: first load on desktop and a phone viewport shows only the HUD, roll button and pills; no overlap with every panel open; preview context created on open and released on close; state persists across a reload).
+
 ### Test / debug hooks
 
 Under `?test`, `?debug`, or `?debug-perf`, [`AppTestHooks.js`](../src/core/AppTestHooks.js) installs **`window.__app`** — the stable documented API for Playwright and manual debugging.
@@ -414,6 +424,17 @@ Bridges: [`WasmPhysicsBridge.ts`](../packages/dice-core/src/wasm/WasmPhysicsBrid
 
 Declarative static and dynamic colliders go through [`StaticColliderBridge.ts`](../src/core/StaticColliderBridge.ts), which registers every collider type (box, plane, cylinder/openCylinder, convexHull, compound) directly on the WASM engine — there is no other collider backend. `DicePhysicsEngine::MAX_STATICS` (512, see [`WASM_ENGINE.md`](WASM_ENGINE.md)) caps the WASM static registry; `addStaticBox`/etc. report drops past that cap via `getStaticCapacityDroppedCount()` rather than silently no-op'ing.
 
+### Tactile mouse throws
+
+A left-click grab on a die is the **tactile** model (`startWasmDieGrab(..., { tactile: true })`; XR controllers and dynamic props keep the older per-frame release). The pure maths is in [`throwKinematics.ts`](../src/interaction/throwKinematics.ts) (tuning in `THROW_TUNING`, the pointer trail) and [`throwRelease.ts`](../src/interaction/throwRelease.ts) (release velocity, swirl, spin, the whoosh / glow cue; no three, no engine). `throwRelease` is a lazy chunk to keep the entry chunk under budget: `WasmDieGrab` preloads it at idle and at every grab, and a release before it arrives lands as soon as it does, the state machine in [`WasmDieGrab.ts`](../src/interaction/WasmDieGrab.ts), the pointer wiring in [`interaction.ts`](../src/interaction.ts).
+
+- **A hold plane, not a camera plane.** The held die slides on a horizontal plane at its _hold height_ (lifted `GRAB_HOVER` off the felt on pick-up, easing up and down), so the cursor's up/down is depth over the table and a flick can go away from the camera. The height is steered with the **scroll wheel** or **Shift + vertical drag** (`adjustWasmGrabHeight`), between the felt and `MAX_HOLD_ABOVE_SURFACE`. The centre is clamped over the table (`HOLD_HALF_EXTENT`) while it is held; the trail records the _unclamped_ pointer, so a flick into the edge keeps its speed and the table's walls take it from there. Releasing Shift re-anchors the die to the cursor without that snap counting as a throw.
+- **A recency-weighted pointer trail** (`PointerTrail`, ~90 ms window) replaces the single last frame: `releaseVelocity` reads the flick as it was _before_ a trailing pause and fades it over `pauseForgiveness` (120 ms), so a brief hesitation before mouse-up costs a fraction of the throw and a deliberate stop still ends it.
+- **Launch** = pointer velocity × `throwGain`, capped (`maxLaunchSpeed` 36 u/s horizontal, `maxLoftSpeed` 14 up, `maxSlamSpeed` 12 down; the engine's own cap is 80). A flick away from the camera adds `loftGain` × its speed as upward velocity (an arc); a rise of the hold height carries into the throw through the same trail.
+- **Swirl.** `analyzeSwirl` takes the angular rate of the last 400 ms of path about its centroid, `ω = cross(r, v) / |r|²`, and how far round it swept; past `minSwirlSweep` it adds orbital speed (`swirlBoost`) and spin about the swirl's axis. Every throw also tumbles (ŷ × v). Spin is applied as a **torque impulse** (`inertia × ω`, inertia from the die's box like `estimateInertiaScalar`) alongside the linear impulse (`mass × v`) — the only caller of `applyTorqueImpulse` from a mouse throw.
+- **Cue.** A launch at or above `energeticSpeed` plays the procedural `whoosh` prop voice (a `PropSurface` in `tavernDsp.ts`; it goes through the worklet like every other one-shot) and, unless reduced motion is set, flashes the existing levitation `PointLight` warm for 0.5 s following the die (only its colour and intensity change, never the light count).
+- Tests: `tests/unit/throwKinematics.test.ts` (window, pause forgiveness, swirl rate / direction, caps, loft, spin) and `tests/unit/wasmDieGrabTactile.test.ts` (lift, bounds, hold height, release impulses and torque, legacy grab untouched). A throw's feel on the real engine needs a WASM build: `window.__app.interaction.handleDown / handleMove(x, y, { shift }) / handleWheel / handleUp` drive it from a script.
+
 ## Key directories
 
 ```
@@ -423,7 +444,7 @@ src/
   (packages/dice-core/ — Three-free headless core: WASM bridges + worker, notation, rolls, dice-set format)
   wasm/           C++ engine, page-facing PhysicsBridge facade, collider registration
   shaders/        ShaderKit graphs (god rays, vignette, post params) → GLSL + TSL
-  ui/             DOM panels beyond core ui.js
+  ui/             DOM panels beyond core ui.js; PanelDock (pills + open panels) and panelPrefs
 tests/            Playwright smoke / a11y scripts (see AGENTS.md)
 scripts/          Asset conversion, verify-* harnesses
 docs/             ARCHITECTURE.md, WASM_ENGINE.md, MULTIPLAYER.md

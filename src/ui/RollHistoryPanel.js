@@ -1,5 +1,15 @@
 import { formatDiceSet, formatResultsSummary } from 'dice-core/roll/RollHistory';
 import { createHudPanel, hudButton, guardPointerEvents } from './hudPanel.js';
+import {
+    isAnotherPanelOpen,
+    isCompactViewport,
+    loadPanelPrefs,
+    notifyPanelOpened,
+    registerPanel,
+    savePanelPref,
+} from './panelPrefs.js';
+
+const PANEL_ID = 'history';
 
 const GOLD = '#ffd700';
 const GOLD_DARK = '#8B6914';
@@ -110,11 +120,20 @@ export function createRollHistoryPanel({
     panel.insertBefore(header, tabRow);
     panel.appendChild(footer);
 
-    function setVisible(next) {
+    function setVisible(next, { persist = true } = {}) {
+        if (visible === next) {
+            if (persist) savePanelPref(PANEL_ID, next);
+            return;
+        }
         visible = next;
         panel.style.display = visible ? 'flex' : 'none';
         toggleBtn.style.outline = visible ? `2px solid ${GOLD_DARK}` : 'none';
-        if (visible) render();
+        toggleBtn.setAttribute('aria-expanded', String(visible));
+        if (persist) savePanelPref(PANEL_ID, visible);
+        if (visible) {
+            render();
+            notifyPanelOpened(PANEL_ID);
+        }
     }
 
     function toggle() {
@@ -382,12 +401,28 @@ export function createRollHistoryPanel({
     };
     window.addEventListener('keydown', onKeyDown);
 
+    // Shares the dock's rules: remembered across reloads, and on a compact viewport it
+    // never opens over another panel.
+    const unregister = registerPanel(PANEL_ID, {
+        isOpen: () => visible,
+        setOpen: (open, options) => setVisible(open, options),
+    });
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.setAttribute('aria-controls', 'roll-history-panel');
+    if (
+        loadPanelPrefs()[PANEL_ID] === true &&
+        !(isCompactViewport() && isAnotherPanelOpen(PANEL_ID))
+    ) {
+        setVisible(true, { persist: false });
+    }
+
     return {
         toggle,
         setVisible,
         refresh: render,
         destroy() {
             window.removeEventListener('keydown', onKeyDown);
+            unregister();
             toggleBtn.remove();
             panel.remove();
         },
