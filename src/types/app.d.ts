@@ -319,6 +319,15 @@ export interface TheatreState {
  * Mutable bag created in main.js and filled as systems come online.
  * Exposed as `window.__app` only under `?test` / `?debug` / `?debug-perf`.
  */
+export interface TabletopPropInfo {
+    factory: string;
+    label: string;
+    grabbable: boolean;
+    dynamic: boolean;
+    action: string | null;
+    position: { x: number; y: number; z: number };
+}
+
 export interface AppContextTheatre {
     getState: () => TheatreState;
     seek: (tick: number) => Promise<{ tick: number; ids: number[]; transforms: number[] } | null>;
@@ -393,6 +402,13 @@ export interface AppContext {
      * (mid-roll, unseeded, table changed). See src/app/RollTheatre.ts.
      */
     theatre?: AppContextTheatre | null;
+    /** Tabletop prop interaction (`?test` / `?debug`): see `PropInteraction.ts`. */
+    tabletopProps?: {
+        list(): Promise<TabletopPropInfo[]>;
+        hovered(): Promise<TabletopPropInfo | null>;
+        screenPoint(factory: string): Promise<{ x: number; y: number } | null>;
+        probe(normX: number, normY: number): string | null;
+    };
     /** Alias of `theatre.seek` for automation. */
     seekRoll?: AppContextTheatre['seek'];
     getActiveDiceSet: (() => unknown) | null;

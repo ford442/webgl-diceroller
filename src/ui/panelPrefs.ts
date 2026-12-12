@@ -119,3 +119,12 @@ export function firstOpenPanel(): string | null {
 export function resetPanelCoordinator(): void {
     registry.clear();
 }
+
+/** Open a registered panel by id (a prop action opening "Dice & Presets", say). False if unknown. */
+export function openPanel(id: string): boolean {
+    const handle = registry.get(id);
+    if (!handle) return false;
+    // The panel's own setOpen applies the compact-viewport rule.
+    if (!handle.isOpen()) handle.setOpen(true);
+    return true;
+}

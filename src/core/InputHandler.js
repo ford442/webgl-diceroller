@@ -2,6 +2,12 @@ import { getHoveredDie } from '../interaction.js';
 import { isTouchPrimaryDevice } from './DeviceCapabilities.js';
 import { setupTouchInput } from './TouchInput.js';
 
+/** @param {EventTarget | null} target */
+function isTypingTarget(target) {
+    const el = /** @type {HTMLElement | null} */ (target);
+    return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+}
+
 /**
  * @param {object} config
  * @param {import('three').WebGLRenderer | import('three/webgpu').WebGPURenderer} config.renderer
@@ -39,6 +45,8 @@ export function setupInput({
     let hoverCheckPending = false;
     let lastHoverNormX = 0;
     let lastHoverNormY = 0;
+    let lastHoverClientX = 0;
+    let lastHoverClientY = 0;
     const touchPrimary = isTouchPrimaryDevice();
     const xrActive = () => isXrPresenting?.() === true;
 
@@ -66,6 +74,10 @@ export function setupInput({
         }
         if (event.code === 'KeyT') {
             onCupPourKey?.();
+        }
+        // E: the held (else hovered) prop's action — flip the hourglass, draw a card, …
+        if (event.code === 'KeyE' && !event.repeat && !isTypingTarget(event.target)) {
+            if (interaction?.triggerPropAction?.()) event.preventDefault();
         }
         const lampData = getLampData ? getLampData() : null;
         if (lampData) {
@@ -114,12 +126,20 @@ export function setupInput({
 
             lastHoverNormX = normX;
             lastHoverNormY = normY;
+            lastHoverClientX = event.clientX;
+            lastHoverClientY = event.clientY;
             if (!hoverCheckPending) {
                 hoverCheckPending = true;
                 requestAnimationFrame(() => {
                     const canvas = renderer.domElement;
-                    const hoveredDie = getHoveredDie(camera, lastHoverNormX, lastHoverNormY);
-                    canvas.style.cursor = hoveredDie ? 'grab' : 'default';
+                    // Dice and props (ring + name label on a prop) in one ray.
+                    canvas.style.cursor =
+                        interaction?.updateHover(
+                            lastHoverNormX,
+                            lastHoverNormY,
+                            lastHoverClientX,
+                            lastHoverClientY
+                        ) ?? 'default';
                     hoverCheckPending = false;
                 });
             }
@@ -165,7 +185,8 @@ export function setupInput({
 
     renderer.domElement.addEventListener('mouseleave', () => {
         if (touchPrimary || xrActive()) return;
-        if (interaction) interaction.handleUp();
+        if (interaction?.handleLeave) interaction.handleLeave();
+        else if (interaction) interaction.handleUp();
         renderer.domElement.style.cursor = 'default';
     });
 

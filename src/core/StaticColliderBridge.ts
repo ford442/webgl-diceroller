@@ -148,6 +148,8 @@ export function createDynamicCollider(
     if (wasmId < 0) return null;
     attachWasmDynamicIdToAnchor(anchor, wasmId);
     anchor.userData.isDynamicProp = true;
+    // Read by the throw release, so a tossed prop leaves the hand at the speed it was flicked.
+    anchor.userData.dynamicMass = (anchor.userData.dynamicMass ?? 0) + spec.mass;
     warnOnDynamicCapacityDrop(anchor);
     return { wasmId };
 }

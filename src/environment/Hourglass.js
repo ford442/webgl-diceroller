@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createProp, materials, mesh, STATIC_MATERIAL } from './propKit.js';
 
+const _quat = new THREE.Quaternion();
+
 export function createHourglass(
     scene,
     physicsWorld,
@@ -10,6 +12,12 @@ export function createHourglass(
     const radius = 0.6;
     const height = 2.0;
     const plateHeight = 0.1;
+
+    // Fraction of the sand in the local -Y bulb (it starts all run through).
+    let lowerFill = 1;
+    let lowerSand;
+    let upperSand;
+    let stream;
 
     const result = createProp(scene, physicsWorld, {
         name: 'Hourglass',
@@ -69,19 +77,59 @@ export function createHourglass(
             const botBulb = mesh(coneGeo, glassMat, { position: { y: -glassH / 2 } });
             group.add(botBulb);
 
+            // Sand in both bulbs, each a cone standing on its own plate. `update` pours from
+            // whichever bulb is uppermost in the world into the other, so the hourglass is a
+            // real timer: flip it (its action, or toss it over) and it runs again.
             const sandH = glassH * 0.5;
-            group.add(
-                mesh(new THREE.ConeGeometry(radius * 0.7 * 0.5, sandH, 32), sandMat, {
-                    position: { y: -glassH + sandH / 2 },
-                })
-            );
-            group.add(
-                mesh(new THREE.CylinderGeometry(0.02, 0.02, glassH, 8), sandMat, {
-                    position: { y: -glassH / 2 },
-                })
-            );
+            const sandGeo = new THREE.ConeGeometry(radius * 0.7 * 0.5, sandH, 32);
+            sandGeo.translate(0, sandH / 2, 0); // base at the origin, apex toward the neck
+            const plateY = -glassH;
+            lowerSand = mesh(sandGeo, sandMat, { position: { y: plateY } });
+            upperSand = mesh(sandGeo, sandMat, {
+                position: { y: -plateY },
+                rotation: { x: Math.PI },
+            });
+            group.add(lowerSand, upperSand);
+            stream = mesh(new THREE.CylinderGeometry(0.02, 0.02, glassH, 8), sandMat, {
+                position: { y: 0 },
+            });
+            group.add(stream);
+            applySand();
         },
     });
 
-    return result.group;
+    const RUN_SECONDS = 60;
+    const _up = new THREE.Vector3();
+
+    function applySand() {
+        if (!lowerSand || !upperSand) return;
+        const lo = Math.max(lowerFill, 0.001);
+        const hi = Math.max(1 - lowerFill, 0.001);
+        // A cone's volume goes with the cube of its scale.
+        lowerSand.scale.setScalar(Math.cbrt(lo));
+        upperSand.scale.setScalar(Math.cbrt(hi));
+        lowerSand.visible = lowerFill > 0.002;
+        upperSand.visible = lowerFill < 0.998;
+    }
+
+    const update = (deltaTime) => {
+        if (!stream) return;
+        // Local +Y in world space: which bulb is on top right now.
+        _up.set(0, 1, 0).applyQuaternion(result.group.getWorldQuaternion(_quat));
+        const upright = _up.y;
+        let running = false;
+        if (Math.abs(upright) > 0.35) {
+            const towardLower = upright > 0 ? 1 : -1;
+            const next = Math.min(
+                1,
+                Math.max(0, lowerFill + (towardLower * deltaTime) / RUN_SECONDS)
+            );
+            running = next !== lowerFill;
+            lowerFill = next;
+            if (running) applySand();
+        }
+        stream.visible = running;
+    };
+
+    return { ...result, update, getSandFraction: () => lowerFill };
 }

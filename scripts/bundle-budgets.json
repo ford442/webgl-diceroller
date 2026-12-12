@@ -29,6 +29,14 @@
         "renderStats": {
             "pattern": "^assets/RenderStats-.*\\.js$",
             "gzipMax": 3500
+        },
+        "propRuntime": {
+            "pattern": "^assets/propRuntime-.*\\.js$",
+            "gzipMax": 6000
+        },
+        "tarotArcana": {
+            "pattern": "^assets/tarotArcana-.*\\.js$",
+            "gzipMax": 2500
         }
     },
     "indexBudgetComment": "index is back at the original 175000 B gzip (#383). It had been raised to 190000 for #380 when it measured 181.9 kB; the room stack (RoomSession, PeerMesh, signaling client, panel: now the MultiplayerRoom chunk, fetched only when a signaling URL resolves) and the Farkle session (rules, bot, GameSession, the table adapter: now the GameTable chunk, fetched on the first 'Play Farkle') were moved behind dynamic imports, taking it to 171.2 kB. Do not raise this again without a written reason; a new feature that is not needed on every boot belongs behind an import(), like these two.",
@@ -65,6 +73,10 @@
         {
             "pattern": "^assets/RenderStats-.*\\.js$",
             "reason": "?debug / ?debug-perf HUD only"
+        },
+        {
+            "pattern": "^assets/tarotArcana-.*\\.js$",
+            "reason": "Tarot names, faces and deal animation; first 'Draw a card' only"
         }
     ],
     "totals": {

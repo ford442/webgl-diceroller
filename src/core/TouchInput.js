@@ -82,9 +82,11 @@ export function setupTouchInput({
 
             const { normX, normY } = toNorm(touch.clientX, touch.clientY);
             const hoveredDie = getHoveredDie(camera, normX, normY);
+            // Hold a prop to pick it up, like a die.
+            const hoveredProp = !hoveredDie && interaction?.isOverProp?.(normX, normY);
 
             clearLongPress();
-            if (hoveredDie) {
+            if (hoveredDie || hoveredProp) {
                 longPressTimer = setTimeout(() => {
                     longPressTriggered = true;
                     interaction?.handleDown(normX, normY);
@@ -161,8 +163,10 @@ export function setupTouchInput({
             } else if (!orbitActive && canInteract()) {
                 const { normX, normY } = toNorm(startClient.x, startClient.y);
                 const onDie = isHoveringOverDice(camera, normX, normY);
+                // A tap on a prop runs its action (ring the bell, flip the hourglass).
+                const onProp = !onDie && interaction?.isOverProp?.(normX, normY);
 
-                if (!longPressTriggered && onDie && distance < 14 && duration < 280) {
+                if (!longPressTriggered && (onDie || onProp) && distance < 14 && duration < 280) {
                     interaction?.handleDown(normX, normY);
                     interaction?.handleUp();
                 } else if (!onDie && distance >= FLICK_MIN_DISTANCE && speed >= FLICK_MIN_SPEED) {
@@ -170,7 +174,7 @@ export function setupTouchInput({
                         normOriginX: normX,
                         normOriginY: normY,
                     });
-                } else if (!onDie && distance < 12 && duration < 250) {
+                } else if (!onDie && !onProp && distance < 12 && duration < 250) {
                     onRoll?.();
                 }
             }

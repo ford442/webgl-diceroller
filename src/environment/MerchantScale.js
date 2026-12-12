@@ -92,12 +92,19 @@ export function createMerchantScale(
         },
     });
 
+    // Set by `weigh`: the beam dips toward one pan, then settles back to its idle sway.
+    let tip = 0;
+    const weigh = (load) => {
+        tip = Math.min(0.35, 0.08 + 0.04 * Math.max(0, load));
+    };
+
     const update = (time) => {
-        const angle = Math.sin(time * 1.5) * 0.05;
+        tip *= 0.97;
+        const angle = Math.sin(time * 1.5) * 0.05 + tip;
         beamGroup.rotation.z = angle;
         leftPan.rotation.z = -angle;
         rightPan.rotation.z = -angle;
     };
 
-    return { ...result, update };
+    return { ...result, update, weigh };
 }

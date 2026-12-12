@@ -16,7 +16,11 @@ export function createTarotDeck(
     const cardThickness = 0.01;
     const deckThickness = 0.5;
 
-    return createProp(scene, physicsWorld, {
+    // What `drawCard` (tarot/tarotArcana.js, loaded on the first draw) deals with: the deck's
+    // shared card parts, and the per-frame deal animation it installs.
+    const deck = { group: null, parts: null, animate: null, state: {} };
+
+    const result = createProp(scene, physicsWorld, {
         name: 'TarotDeck',
         position,
         rotation: rotationY,
@@ -113,8 +117,17 @@ export function createTarotDeck(
             card2.castShadow = true;
             card2.receiveShadow = true;
             group.add(card2);
+
+            deck.group = group;
+            deck.parts = { cardGeometry, backMaterial, edgeMaterial, deckThickness, cardThickness };
         },
     });
+
+    /** Deal the next major arcana face up beside the deck; resolves to its name. */
+    const drawCard = async () => (await import('./tarot/tarotArcana.js')).dealCard(deck);
+    const update = (deltaTime) => deck.animate?.(deltaTime);
+
+    return { ...result, update, drawCard };
 }
 
 function generateCardBackTexture() {
