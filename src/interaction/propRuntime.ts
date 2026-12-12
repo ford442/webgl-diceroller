@@ -357,6 +357,8 @@ export function flashPropMessage(prop: TabletopProp, text: string, ms = 2600): v
     const [nameEl, , messageEl] = el.children as unknown as HTMLElement[];
     nameEl.textContent = humanizeFactoryName(prop.factory);
     messageEl.textContent = text;
+    // Outlives the flash, so a slow (software-rendered) frame cannot hide it from a test.
+    el.dataset.lastMessage = text;
     messageUntil = performance.now() + ms;
     el.style.display = 'block';
 }

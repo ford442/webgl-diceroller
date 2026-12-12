@@ -104,13 +104,17 @@ runTest(
                 await page.waitForFunction(
                     () =>
                         /The |Strength|Death|Justice|Judgement|Temperance|Wheel/.test(
-                            document.querySelector('.prop-hover-label__message')?.textContent ?? ''
+                            document
+                                .querySelector('.prop-hover-label')
+                                ?.getAttribute('data-last-message') ?? ''
                         ),
                     null,
-                    { timeout: 10000 }
+                    // The flash lasts 2.6 s, so poll on a timer (not rAF, which a slow
+                    // software frame stretches) and read the message that outlives it.
+                    { timeout: 30000, polling: 200 }
                 );
-                const drawn = await page.evaluate(
-                    () => document.querySelector('.prop-hover-label__message').textContent
+                const drawn = await page.evaluate(() =>
+                    document.querySelector('.prop-hover-label').getAttribute('data-last-message')
                 );
                 console.log(`✓ Drew a card: ${drawn}`);
             } catch {
@@ -128,7 +132,7 @@ runTest(
                 .waitForFunction(
                     () => document.getElementById('dice-controls-panel')?.hidden === false,
                     null,
-                    { timeout: 5000 }
+                    { timeout: 30000, polling: 200 }
                 )
                 .then(() => true)
                 .catch(() => false);
@@ -144,10 +148,11 @@ runTest(
                 .waitForFunction(
                     () =>
                         document
-                            .querySelector('.prop-hover-label__message')
-                            ?.textContent?.includes('Turned over'),
+                            .querySelector('.prop-hover-label')
+                            ?.getAttribute('data-last-message')
+                            ?.includes('Turned over'),
                     null,
-                    { timeout: 5000 }
+                    { timeout: 30000, polling: 200 }
                 )
                 .then(() => true)
                 .catch(() => false);
