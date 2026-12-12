@@ -292,6 +292,18 @@ def verify_live(site_url: str, expected_commit: str, retries: int = 6) -> bool:
     return ok
 
 
+def check_html_utf8(build_path: Path) -> None:
+    """Refuse to deploy HTML that is not BOM-less UTF-8 (a UTF-16LE index.html shipped once)."""
+    for path in sorted(build_path.rglob("*.html")):
+        data = path.read_bytes()
+        if data.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")):
+            raise SystemExit(f"ERROR: {path} has a BOM; re-save it as UTF-8 without BOM.")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SystemExit(f"ERROR: {path} is not valid UTF-8 ({exc}).")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Deploy dist/ to staging or production.")
     parser.add_argument("--target", default=os.environ.get("DEPLOY_TARGET", "staging"))
@@ -321,6 +333,7 @@ def main(argv=None) -> int:
     if info.get("dirty") and args.target == "production":
         raise SystemExit("ERROR: refusing to deploy a build from a dirty working tree to production.")
 
+    check_html_utf8(build_path)
     files = local_files(build_path)
     remote_sizes = {} if args.force else fetch_remote_sizes(token, cfg["site"], target_folder)
     remote_hashes = {} if args.force else fetch_remote_manifest(cfg["url"])
