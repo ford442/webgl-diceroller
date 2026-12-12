@@ -165,6 +165,9 @@ export const PROP_HOOKS = {
     Mug: { afterCreate: updates('mug') },
     MeltingCandle: { afterCreate: updates('meltingCandle') },
     Tankard: { afterCreate: updates('tankard') },
+    // Prop actions (flip, draw, clink, …) are keyed by factory in propRuntime's PROP_ACTIONS.
+    Hourglass: { afterCreate: updates('hourglass') },
+    TarotDeck: { afterCreate: updates('tarotDeck') },
     CharacterSheet: {
         afterCreate: (result, ctx) => {
             if (result) ctx.state.characterSheetProp = result;

@@ -260,7 +260,7 @@ export function computeRelease(
 
 interface BodyLike {
     scale?: Vec3;
-    userData?: { physicsPreset?: { mass?: number } };
+    userData?: { physicsPreset?: { mass?: number }; dynamicMass?: number };
     geometry?: {
         boundingBox: { min: Vec3; max: Vec3 } | null;
         computeBoundingBox(): void;
@@ -273,7 +273,7 @@ interface BodyLike {
  * is the same box estimate `estimateInertiaScalar` uses, so spin lands in the right range.
  */
 export function releaseBodyProperties(mesh: BodyLike): { mass: number; inertia: number } {
-    const mass = mesh.userData?.physicsPreset?.mass ?? 5;
+    const mass = mesh.userData?.physicsPreset?.mass ?? mesh.userData?.dynamicMass ?? 5;
     let sizeSq = 0;
     const geometry = mesh.geometry;
     if (geometry) {

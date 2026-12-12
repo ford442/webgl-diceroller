@@ -7,8 +7,8 @@
         "packages/*"
     ],
     "dependencies": {
-        "three": "^0.181.2",
-        "dice-core": "0.1.0"
+        "dice-core": "0.1.0",
+        "three": "^0.181.2"
     },
     "scripts": {
         "dev": "vite",
@@ -99,7 +99,8 @@
         "test:solver:tsan": "SOLVER_SANITIZE=thread bash src/wasm/build_solver_test.sh",
         "fuzz:solver": "bash src/wasm/build_fuzz.sh",
         "signal:dev": "npm --prefix signaling run dev",
-        "signal:deploy": "npm --prefix signaling run deploy"
+        "signal:deploy": "npm --prefix signaling run deploy",
+        "test:prop-interaction": "node tests/prop-interaction.js"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.12.1",

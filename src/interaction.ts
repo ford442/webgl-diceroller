@@ -24,6 +24,7 @@ import { spawnedProps } from './environment/DynamicPropState.js';
 import { propWasmGrabDriver } from './environment/DynamicPropSync.js';
 import { returnTableToLive } from './dice/ThrowRecord.js';
 import { TABLE_SURFACE_Y } from './core/SceneMetrics.js';
+import { PROP_TABLE_HALF } from './interaction/PropInteraction.js';
 import type { InteractionHooks } from './types/interaction.js';
 import type { SpawnedDie } from './types/dice.js';
 
@@ -91,6 +92,36 @@ const HOLD_BOUNDS: GrabBounds = {
     minZ: -HOLD_HALF_EXTENT,
     maxZ: HOLD_HALF_EXTENT,
 };
+/** A held prop may go a little nearer the rim than a die: props live around the dice zone. */
+const PROP_HOLD_BOUNDS: GrabBounds = {
+    minX: -PROP_TABLE_HALF,
+    maxX: PROP_TABLE_HALF,
+    minZ: -PROP_TABLE_HALF,
+    maxZ: PROP_TABLE_HALF,
+};
+
+/**
+ * Tabletop prop interaction (hover cue, click-vs-drag, pick-up, actions) is the lazy
+ * `propRuntime` chunk, fetched while the browser is idle after boot. Until it arrives a
+ * press on a prop does what it always did (a registered click handler fires).
+ */
+type PropRuntime = typeof import('./interaction/propRuntime.js');
+let propRuntime: PropRuntime | null = null;
+let propRuntimeLoad: Promise<PropRuntime> | null = null;
+
+/** Set by `initInteraction`: hands the runtime this scene and the pointer state it shares. */
+let wirePropRuntime: ((mod: PropRuntime) => void) | null = null;
+
+/** Load the prop runtime (idempotent); resolves once it is wired to the scene. */
+export function loadPropRuntime(): Promise<PropRuntime> {
+    propRuntimeLoad ??= import('./interaction/propRuntime.js').then((mod) => {
+        wirePropRuntime?.(mod);
+        propRuntime = mod;
+        return mod;
+    });
+    return propRuntimeLoad;
+}
+
 /** Hold height change per normalised-screen unit of vertical drag while Shift is held. */
 const SHIFT_HEIGHT_PER_NDC = 8;
 /** Hold height change per scroll pixel (a 100 px wheel notch is one scene unit). */
@@ -143,6 +174,17 @@ export const initInteraction = (camera: any, scene: any, physicsWorld: any, hook
     // so the whole hard roll played out behind a frozen frame.
     ensureLevitationGlow(scene);
 
+    wirePropRuntime = (mod) =>
+        mod.initPropRuntime(scene, {
+            raycaster,
+            interactiveObjects,
+            grabbableDiceMeshes: () => grabbableDice().map((d) => d.mesh),
+            getHeld: () => draggedItem,
+            grab: (body, point) => startPropGrab(body, point, camera),
+        });
+    if (propRuntime) wirePropRuntime(propRuntime);
+    (globalThis.requestIdleCallback ?? setTimeout)(() => loadPropRuntime().catch(() => {}));
+
     return {
         handleDown: (x: number, y: number) => onPointerDown(x, y, camera, scene, hooks),
         handleMove: (x: number, y: number, modifiers: { shift?: boolean } = {}) =>
@@ -156,6 +198,26 @@ export const initInteraction = (camera: any, scene: any, physicsWorld: any, hook
         handleWheel: (deltaY: number, deltaMode = 0) => onWheel(deltaY, deltaMode),
         /** True while a die is held in a tactile mouse grab. */
         isHolding: () => draggedItem !== null && wasmGrab.active && wasmGrab.tactile,
+        /**
+         * Hover feedback at (normX, normY): the ring and label on a prop, and the cursor the
+         * canvas should show. `clientX/Y` place the label.
+         */
+        updateHover: (normX: number, normY: number, clientX?: number, clientY?: number) =>
+            propRuntime
+                ? propRuntime.hoverAt(camera, spawnedProps, normX, normY, clientX, clientY)
+                : getHoveredDie(camera, normX, normY)
+                  ? 'grab'
+                  : 'default',
+        /** `E`: run the held, else hovered, prop's action. True when one ran. */
+        triggerPropAction: () => propRuntime?.triggerFocusedAction() ?? false,
+        /** True when a prop that can be used or picked up is under (normX, normY). */
+        isOverProp: (normX: number, normY: number) =>
+            propRuntime?.isOverProp(camera, spawnedProps, normX, normY) ?? false,
+        /** The pointer left the canvas: drop what is held, but a pending press is no click. */
+        handleLeave: () => {
+            propRuntime?.cancelPress();
+            onPointerUp(hooks);
+        },
     };
 };
 
@@ -173,6 +235,9 @@ export const unregisterInteractiveObject = (mesh: any) => {
     if (index >= 0) interactiveObjects.splice(index, 1);
 };
 
+/** The hooks of the press in progress (a prop grab starts on a later pointer move). */
+let interactionHooks: any = {};
+
 /**
  * @param {number} x
  * @param {number} y
@@ -181,6 +246,7 @@ export const unregisterInteractiveObject = (mesh: any) => {
  * @param {InteractionHooks} [hooks]
  */
 function onPointerDown(x: any, y: any, camera: any, scene: any, hooks: any = {}) {
+    interactionHooks = hooks;
     // A click into the scene is live input: the roll theatre lets go first.
     returnTableToLive();
     updateMouse(x, y);
@@ -200,6 +266,8 @@ function onPointerDown(x: any, y: any, camera: any, scene: any, hooks: any = {})
             });
 
             if (registered) {
+                // On a prop that can be picked up, a click still runs this; a drag lifts it.
+                if (propRuntime?.pressInteractive(hit.object, hit.point, x, y)) return;
                 registered.callback();
                 return;
             }
@@ -248,26 +316,36 @@ function onPointerDown(x: any, y: any, camera: any, scene: any, hooks: any = {})
         return;
     }
 
-    // Dynamic (knockable) props opt into the same kinematic grab helper dice use.
+    // Props: a press waits to see whether it is a click (the prop's action) or a drag
+    // (pick it up). Without the runtime yet, dynamic props are grabbed at once as before.
+    if (propRuntime) {
+        propRuntime.pressProps(spawnedProps, x, y);
+        return;
+    }
     if (spawnedProps.length > 0) {
         const propIntersects = raycaster.intersectObjects(spawnedProps, true);
         if (propIntersects.length > 0) {
-            const intersect = propIntersects[0];
-            /** @type {import('three').Object3D | null} */
-            let object = intersect.object;
-            const point = intersect.point;
-
+            let object: THREE.Object3D | null = propIntersects[0].object;
             while (object && !object.userData.isDynamicProp && object.parent) {
                 object = object.parent;
             }
-
-            if (object && object.userData.isDynamicProp) {
-                draggedItem = /** @type {import('three').Mesh} */ object;
-                hooks.onMotionActivityChange?.(true, 'drag');
-                startWasmDieGrab(wasmGrab, draggedItem, point, propWasmGrabDriver);
-            }
+            if (object?.userData.isDynamicProp)
+                startPropGrab(object, propIntersects[0].point, camera);
         }
     }
+}
+
+/** A tactile, table-bounded grab of a dynamic prop body (a dragged prop, or clutter). */
+function startPropGrab(body: THREE.Object3D, point: THREE.Vector3, camera: any) {
+    draggedItem = body;
+    interactionHooks.onMotionActivityChange?.(true, 'drag');
+    heightMode = false;
+    startWasmDieGrab(wasmGrab, body, point, propWasmGrabDriver, {
+        surfaceY: TABLE_SURFACE_Y,
+        tactile: true,
+        bounds: PROP_HOLD_BOUNDS,
+    });
+    updateViewForward(camera);
 }
 
 /**
@@ -292,6 +370,8 @@ function onPointerMove(x: any, y: any, camera: any, modifiers: { shift?: boolean
         cup.handlePointerMove(x, y, prevMouse.x, prevMouse.y);
     }
     prevMouse.set(x, y);
+
+    propRuntime?.movePress(x, y);
 
     if (!draggedItem) return;
 
@@ -364,6 +444,7 @@ function projectCursorToDiePlane(camera: any) {
 /** @param {InteractionHooks} [hooks] */
 function onPointerUp(hooks: any = {}) {
     getDiceCupController()?.handlePointerUp();
+    propRuntime?.releasePress();
 
     if (wasmGrab.active) {
         const held = draggedItem;
@@ -408,6 +489,7 @@ export const updateInteraction = (deltaTime: any = 1 / 60) => {
     }
     throwReleaseModule?.throwCue.update(deltaTime, levitationGlow, levitatingDice.length > 0);
     updateLevitation();
+    propRuntime?.updatePropRuntime(deltaTime);
 };
 
 export const isDragging = () => draggedItem !== null;

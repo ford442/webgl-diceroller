@@ -534,12 +534,16 @@ export const initUI = (
         <div>👆 <b>Tap table</b> - Roll all dice</div>
         <div>👉 <b>Flick table</b> - Toss dice</div>
         <div>👇 <b>Hold die</b> - Grab and drag</div>
+        <div>👆 <b>Tap a prop</b> - Use it (flip, draw, ring…)</div>
+        <div>👇 <b>Hold a prop</b> - Pick it up and move it</div>
         <div>👆👆 <b>Double-tap die</b> - Levitate</div>
         <div>✌️ <b>Two fingers</b> - Orbit / pinch zoom</div>
     `
         : `
         <div>🖱️ <b>Left Click</b> - Grab/throw dice (flick, or swirl for spin)</div>
         <div>🖱️ <b>Scroll</b> or <b>Shift+drag</b> - Raise/lower a held die</div>
+        <div>🖱️ <b>Drag a prop</b> - Pick it up, move or toss it</div>
+        <div>🖱️ <b>Click a prop</b> or <b>E</b> - Use it (flip, draw, clink…)</div>
         <div>🖱️ <b>Right Click</b> - Enter FPS mode</div>
         <div>⌨️ <b>Tab</b> - Focus dice controls, layout, and history</div>
         <div>⌨️ <b>WASD</b> - Move (FPS mode)</div>

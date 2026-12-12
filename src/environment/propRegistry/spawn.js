@@ -14,6 +14,10 @@ import { selectDecorPoolEntries } from './randomPool.js';
 import { registerDynamicProp, unregisterDynamicProp } from '../DynamicPropState.js';
 import { withPropScope } from '../propRng.js';
 import { getBootTrace } from '../../core/BootTrace.js';
+import { registerTabletopProp, unregisterTabletopProp } from '../../interaction/PropInteraction.js';
+
+/** Tier-0/1 props that nonetheless sit on the table and take part in prop interaction. */
+const TABLETOP_EXTRA = new Set(['TarotDeck', 'Horseshoe']);
 
 // Test/debug hook: `?forceProps=Flute,PlayingCards` guarantees those randomPool
 // props spawn regardless of seed, so e2e tests can target their interactions
@@ -174,6 +178,18 @@ async function spawnPropUntraced(entry, context, options) {
 
     if (isDynamicProp && root) registerDynamicProp(root);
 
+    // Tabletop props get the hover cue, pick-up and their action (PropInteraction).
+    if (
+        root &&
+        (entry.tier === 'tier2' || entry.tier === 'tier3' || TABLETOP_EXTRA.has(factoryName))
+    ) {
+        registerTabletopProp(root, factoryName, {
+            result,
+            // A moved prop no longer matches the bounds culling measured at spawn.
+            onPromote: () => context.cullingSystem?.unregister(root),
+        });
+    }
+
     const disposers = typeof result?.dispose === 'function' ? [result.dispose] : undefined;
     return { entry, result, updateHandle, disposers, mergeStats };
 }
@@ -186,6 +202,7 @@ export function despawnProp(record, context) {
         // re-rolled layout doesn't leave stale clickable entries behind.
         unregisterInteractiveObject(root);
         unregisterDynamicProp(root);
+        unregisterTabletopProp(root);
     }
     disposePropSpawn(record);
 }

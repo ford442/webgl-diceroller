@@ -15,6 +15,7 @@ import {
 import { decodeSleepDiagnostics, summarizeSleepDiagnostics } from 'dice-core/wasm/sleepDiagnostics';
 import { spawnedDice, setForceNoSettle } from '../dice.js';
 import { AppEvent } from '../core/AppEvents.js';
+import { loadPropRuntime } from '../interaction.js';
 
 /**
  * @param {import('../types/app').AppContext} app
@@ -110,6 +111,17 @@ export function installDebugGlobals(app, deps) {
         multiplayerRef.current?.broadcastPresence?.();
     };
     app.REPLAY_VERSION = rollWiring.REPLAY_VERSION;
+
+    // Tabletop prop interaction: what each prop offers, where it is, a screen point to aim a
+    // Playwright mouse at. Async: it lives in the propRuntime chunk (loaded on idle).
+    const propsHook = async (name, ...args) =>
+        (await loadPropRuntime()).debugHook(app)[name](...args);
+    app.tabletopProps = {
+        list: () => propsHook('list'),
+        hovered: () => propsHook('hovered'),
+        screenPoint: (factory) => propsHook('screenPoint', factory),
+        probe: (normX, normY) => app.interaction?.updateHover?.(normX, normY) ?? null,
+    };
 
     const theatre = getRollTheatre?.() ?? null;
     if (theatre) {

@@ -437,6 +437,9 @@ jobs:
                     - test:roll-theatre
                     # Solo Farkle against the bot, played to an outcome.
                     - test:game-farkle
+                    # Tabletop props with the real mouse: hover label, click
+                    # draws a card, E flips the hourglass, a drag picks it up.
+                    - test:prop-interaction
                     # Default route (no ?webgl) on SwiftShader must reach
                     # ready on the classic WebGLRenderer; ?overlay has alpha.
                     - test:default-route
