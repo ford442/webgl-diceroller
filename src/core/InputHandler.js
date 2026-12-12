@@ -110,7 +110,7 @@ export function setupInput({
             const relY = event.clientY - rect.top;
             const normX = (relX / rect.width) * 2 - 1;
             const normY = -(relY / rect.height) * 2 + 1;
-            if (interaction) interaction.handleMove(normX, normY);
+            if (interaction) interaction.handleMove(normX, normY, { shift: event.shiftKey });
 
             lastHoverNormX = normX;
             lastHoverNormY = normY;
@@ -152,6 +152,16 @@ export function setupInput({
         if (interaction) interaction.handleUp();
         renderer.domElement.style.cursor = 'default';
     });
+
+    // While a die is held the wheel raises / lowers it (high lobs); otherwise it is left alone.
+    renderer.domElement.addEventListener(
+        'wheel',
+        (event) => {
+            if (touchPrimary || xrActive() || !interaction?.isHolding?.()) return;
+            if (interaction.handleWheel(event.deltaY, event.deltaMode)) event.preventDefault();
+        },
+        { passive: false }
+    );
 
     renderer.domElement.addEventListener('mouseleave', () => {
         if (touchPrimary || xrActive()) return;

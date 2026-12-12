@@ -64,7 +64,27 @@ async function waitForReady(page) {
         }
         console.log(`✓ ${focusables.count} focusable dice controls`);
 
+        // Panels start closed behind the dock's pills; axe only judges what is on screen, so
+        // open them all (a wide viewport lets several stack) before scanning.
+        await page.setViewportSize({ width: 1280, height: 900 });
+        const pills = await page.evaluate(() => {
+            // In-page clicks: a software-rendered frame can take seconds, and a Playwright
+            // click waits for the page to settle between frames.
+            const all = Array.from(document.querySelectorAll('.hud-dock__pill')).map(
+                (el) => /** @type {HTMLElement} */ (el)
+            );
+            all.forEach((pill) => pill.click());
+            return all.length;
+        });
+        const open = await page.locator('.hud-dock__pill[aria-expanded="true"]').count();
+        if (open !== pills) {
+            console.error(`FAILURE: expected ${pills} dock panels open, found ${open}`);
+            process.exit(1);
+        }
+        console.log(`✓ ${pills} dock panels open for the scan`);
+
         const axeResults = await new AxeBuilder({ page })
+            .include('#hud-dock')
             .include('#dice-controls-panel')
             .include('#dice-hud-panel')
             .include('#dice-results-live')

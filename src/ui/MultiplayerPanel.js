@@ -1,11 +1,14 @@
 /**
  * Minimal multiplayer create / join / status panel.
  */
-import { hudButton, hudInput } from './hudPanel.js';
+import { createHudPanel, hudButton, hudInput } from './hudPanel.js';
 
 /**
+ * Builds the panel's own `.hud-panel` (hidden-by-default hosting is the dock's job):
+ * pass `parent: null` to leave it unattached and hand `root` to `PanelDock.add`.
+ *
  * @param {{
- *   parent: HTMLElement,
+ *   parent: HTMLElement | null,
  *   onCreate: () => Promise<{ code: string } | void> | { code: string } | void,
  *   onJoin: (code: string) => Promise<void> | void,
  *   onLeave?: () => void,
@@ -15,23 +18,22 @@ import { hudButton, hudInput } from './hudPanel.js';
 export function createMultiplayerPanel(opts) {
     const { parent, touchUi = false } = opts;
 
-    const root = document.createElement('div');
-    root.id = 'multiplayer-panel';
-    root.setAttribute('role', 'region');
-    root.setAttribute('aria-label', 'Multiplayer table');
-    root.className = 'hud-divider hud-panel--multiplayer';
-    if (touchUi) root.dataset.touch = 'true';
-
-    const title = document.createElement('div');
-    title.textContent = 'Table (multiplayer)';
-    title.className = 'hud-panel--multiplayer__title';
-    root.appendChild(title);
+    const hudPanel = createHudPanel({
+        id: 'multiplayer-panel',
+        ariaLabel: 'Multiplayer table',
+        anchor: 'none',
+        className: 'hud-panel--multiplayer',
+        touchUi,
+        parent: null,
+    });
+    const root = hudPanel.el;
+    const body = hudPanel.body;
 
     const statusEl = document.createElement('div');
     statusEl.id = 'multiplayer-status';
     statusEl.className = 'hud-panel--multiplayer__status';
     statusEl.textContent = 'Idle';
-    root.appendChild(statusEl);
+    body.appendChild(statusEl);
 
     const btnRow = document.createElement('div');
     btnRow.className = 'hud-row hud-row--wrap hud-mt-xs';
@@ -42,7 +44,7 @@ export function createMultiplayerPanel(opts) {
 
     btnRow.appendChild(createBtn);
     btnRow.appendChild(leaveBtn);
-    root.appendChild(btnRow);
+    body.appendChild(btnRow);
 
     const codeRow = document.createElement('div');
     codeRow.className = 'hud-panel--multiplayer__code-row hud-mt-xs';
@@ -59,7 +61,7 @@ export function createMultiplayerPanel(opts) {
     codeRow.appendChild(codeLabel);
     codeRow.appendChild(codeValue);
     codeRow.appendChild(copyBtn);
-    root.appendChild(codeRow);
+    body.appendChild(codeRow);
 
     const joinRow = document.createElement('div');
     joinRow.className = 'hud-row hud-mt-xs';
@@ -76,13 +78,13 @@ export function createMultiplayerPanel(opts) {
 
     joinRow.appendChild(joinInput);
     joinRow.appendChild(joinBtn);
-    root.appendChild(joinRow);
+    body.appendChild(joinRow);
 
     const guestHint = document.createElement('div');
     guestHint.className = 'hud-panel--multiplayer__guest-hint hud-mt-xs';
     guestHint.style.display = 'none';
     guestHint.textContent = 'Only the host can roll.';
-    root.appendChild(guestHint);
+    body.appendChild(guestHint);
 
     let busy = false;
 
@@ -193,7 +195,7 @@ export function createMultiplayerPanel(opts) {
         if (state.status === 'idle') hideCode();
     }
 
-    parent.appendChild(root);
+    parent?.appendChild(root);
 
     return {
         root,

@@ -25,7 +25,7 @@ export type OscType = 'noise' | 'sine' | 'triangle' | 'sawtooth';
 export type FilterType = 'lowpass' | 'highpass' | 'bandpass';
 export type PanMode = 'hrtf' | 'stereo';
 export type ImpactVoiceKind = 'clack' | 'velvet' | 'wood' | 'leather' | 'glass' | 'metal';
-export type PropSurface = 'gong' | 'bell' | 'bubble' | 'bone' | 'click' | 'metal';
+export type PropSurface = 'gong' | 'bell' | 'bubble' | 'bone' | 'click' | 'whoosh' | 'metal';
 
 /**
  * Gain envelope, times in seconds from part start: linear 0.0001 → `peak` over
@@ -405,6 +405,21 @@ export function buildPropVoice(
             gain: v * 0.06,
             decay: 0.18,
             partials: [1, 2.4],
+        });
+    } else if (surface === 'whoosh') {
+        // A thrown die cutting the air: band-passed noise that swells and fades, with a
+        // faint falling tone under it. Soft by design; the dice's own clacks stay the loudest thing.
+        parts.push({
+            osc: 'noise',
+            taper: 0.3,
+            filter: { type: 'bandpass', freq: clamp(900 * p, 500, 2200), q: 0.6 },
+            env: { peak: v * 0.32, attack: 0.07, hold: 0.1, end: 0.3 },
+        });
+        parts.push({
+            osc: 'sine',
+            freq: clamp(260 * p, 140, 480),
+            freqEnd: clamp(120 * p, 70, 220),
+            env: { peak: v * 0.05, attack: 0.05, hold: 0.08, end: 0.28 },
         });
     } else {
         metalRing(parts, rng, {

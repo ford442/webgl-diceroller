@@ -11,6 +11,7 @@ import {
     hudInput,
     guardPointerEvents,
 } from './ui/hudPanel.js';
+import { createPanelDock } from './ui/PanelDock.js';
 
 /**
  * @param {(counts: Record<string, number>) => void} onUpdateDice
@@ -40,13 +41,19 @@ export const initUI = (
 ) => {
     const canvasContainer = document.getElementById('canvas-container') || document.body;
     const touchUi = isTouchPrimaryDevice();
+    // Sizes the roll bar the results HUD sits above (hud.css `--hud-roll-dock-h`).
+    if (touchUi) canvasContainer.dataset.hudTouch = 'true';
+
+    // First load shows the canvas, the roll bar and the dock's pills; each group of
+    // controls below is a panel the player opens from a pill (and the dock remembers).
+    const dock = createPanelDock({ parent: canvasContainer, touchUi });
 
     const controlsPanel = createHudPanel({
         id: 'dice-controls-panel',
         ariaLabel: 'Dice controls',
-        anchor: 'top-right',
+        anchor: 'none',
         touchUi,
-        parent: canvasContainer,
+        parent: null,
     });
     const container = controlsPanel.body;
 
@@ -326,15 +333,11 @@ export const initUI = (
     rollBtn.setAttribute('aria-keyshortcuts', 'R');
     rollBtn.addEventListener('click', () => onRollAll());
 
-    if (touchUi) {
-        const rollDock = document.createElement('div');
-        rollDock.className = 'hud-roll-dock';
-        rollDock.appendChild(rollBtn);
-        canvasContainer.appendChild(rollDock);
-    } else {
-        rollBtn.classList.add('hud-mt-lg');
-        container.appendChild(rollBtn);
-    }
+    // The primary action is always on screen, on every device, whatever panels are open.
+    const rollDock = document.createElement('div');
+    rollDock.className = 'hud-roll-dock';
+    rollDock.appendChild(rollBtn);
+    canvasContainer.appendChild(rollDock);
 
     if (rollShareHooks?.buildShareUrl) {
         const shareRollBtn = hudButton('Share Roll', 'hud-mt-xs');
@@ -411,10 +414,22 @@ export const initUI = (
     let shareBtn;
 
     if (layoutHooks?.onRerollLayout) {
-        const layoutDivider = document.createElement('div');
-        layoutDivider.className = 'hud-divider';
-        layoutDivider.textContent = 'Table Layout';
-        container.appendChild(layoutDivider);
+        const layoutPanel = createHudPanel({
+            id: 'table-layout-panel',
+            ariaLabel: 'Table layout',
+            anchor: 'none',
+            touchUi,
+            parent: null,
+        });
+        const layoutBody = layoutPanel.body;
+        dock.add({
+            id: 'layout',
+            title: 'Table Layout',
+            label: 'Layout',
+            icon: '🗺️',
+            el: layoutPanel.el,
+            order: 30,
+        });
 
         const densityRow = document.createElement('div');
         densityRow.className = 'hud-row hud-row--between';
@@ -436,7 +451,7 @@ export const initUI = (
         densitySelect.value = layoutHooks.layoutConfig?.density ?? 'med';
         densityRow.appendChild(densityLabel);
         densityRow.appendChild(densitySelect);
-        container.appendChild(densityRow);
+        layoutBody.appendChild(densityRow);
 
         const themeRow = document.createElement('div');
         themeRow.className = 'hud-row hud-row--between';
@@ -458,7 +473,7 @@ export const initUI = (
         themeSelect.value = layoutHooks.layoutConfig?.theme ?? 'default';
         themeRow.appendChild(themeLabel);
         themeRow.appendChild(themeSelect);
-        container.appendChild(themeRow);
+        layoutBody.appendChild(themeRow);
 
         rerollBtn = hudButton('New Table', 'hud-mt-xs');
         rerollBtn.id = 'reroll-layout-btn';
@@ -478,7 +493,7 @@ export const initUI = (
                 rerollBtn.textContent = 'New Table';
             }
         });
-        container.appendChild(rerollBtn);
+        layoutBody.appendChild(rerollBtn);
 
         shareBtn = hudButton('Copy Table Link');
         shareBtn.addEventListener('click', async () => {
@@ -494,11 +509,11 @@ export const initUI = (
                 window.prompt('Share this table:', url);
             }
         });
-        container.appendChild(shareBtn);
+        layoutBody.appendChild(shareBtn);
 
         statusLine = document.createElement('div');
         statusLine.className = 'hud-status-line';
-        container.appendChild(statusLine);
+        layoutBody.appendChild(statusLine);
         updateLayoutStatus(layoutHooks.layoutConfig);
     }
 
@@ -510,14 +525,12 @@ export const initUI = (
     const helpPanel = createHudPanel({
         id: 'dice-help-panel',
         ariaLabel: touchUi ? 'Touch controls' : 'Keyboard and mouse controls',
-        anchor: 'left-stack',
-        stackOrder: 1,
+        anchor: 'none',
         touchUi,
-        parent: canvasContainer,
+        parent: null,
     });
     helpPanel.body.innerHTML = touchUi
         ? `
-        <div style="font-weight: bold; margin-bottom: 5px;">Touch Controls:</div>
         <div>👆 <b>Tap table</b> - Roll all dice</div>
         <div>👉 <b>Flick table</b> - Toss dice</div>
         <div>👇 <b>Hold die</b> - Grab and drag</div>
@@ -525,8 +538,8 @@ export const initUI = (
         <div>✌️ <b>Two fingers</b> - Orbit / pinch zoom</div>
     `
         : `
-        <div style="font-weight: bold; margin-bottom: 5px;">Controls:</div>
-        <div>🖱️ <b>Left Click</b> - Grab/throw dice</div>
+        <div>🖱️ <b>Left Click</b> - Grab/throw dice (flick, or swirl for spin)</div>
+        <div>🖱️ <b>Scroll</b> or <b>Shift+drag</b> - Raise/lower a held die</div>
         <div>🖱️ <b>Right Click</b> - Enter FPS mode</div>
         <div>⌨️ <b>Tab</b> - Focus dice controls, layout, and history</div>
         <div>⌨️ <b>WASD</b> - Move (FPS mode)</div>
@@ -539,7 +552,25 @@ export const initUI = (
         <div>⌨️ <b>Shift+R</b> - New table layout</div>
     `;
 
+    dock.add({
+        id: 'dice',
+        title: 'Dice & Presets',
+        label: 'Dice',
+        icon: '🎲',
+        el: controlsPanel.el,
+        order: 10,
+    });
+    dock.add({
+        id: 'controls',
+        title: touchUi ? 'Touch Controls' : 'Controls',
+        label: 'Controls',
+        icon: '?',
+        el: helpPanel.el,
+        order: 50,
+    });
+
     return {
+        dock,
         updateCounts: (newCounts) => {
             if (!newCounts || typeof newCounts !== 'object') return;
             Object.keys(newCounts).forEach((key) => {

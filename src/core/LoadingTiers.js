@@ -9,7 +9,6 @@ import {
     buildPreviewMaterials,
 } from '../dice.js';
 import { initUI, createCrosshair } from '../ui.js';
-import { createDiceCasePanel } from '../ui/DiceCasePanel.js';
 import { initResultsUI } from '../results.js';
 import { initInteraction } from '../interaction.js';
 import { compileScene, spawnProp, spawnTierWithRandomPool } from '../environment/PropRegistry.js';
@@ -243,19 +242,56 @@ async function buildTiers(
     );
     callbacks.setInteraction?.(interaction);
 
-    const diceCasePanel = createDiceCasePanel({
-        getDiceSet: getActiveDiceSet,
-        onEntryChange: (dieKey, patch) => setDieAppearance(dieKey, patch),
-        getTemplateMesh: (type) => ensureDressedTemplate(type),
-        buildPreviewMaterials,
-        getEnvMap: () => scene.environment ?? null,
-        getQualityProfile: () => callbacks.qualityProfile ?? callbacks.app?.qualityProfile ?? null,
+    // The Dice Case starts closed, so its code (a second GL renderer's worth of controls) is not
+    // part of boot: the dock gets an empty host now, and the panel is built into it the first time
+    // it opens (or at once when a saved preference opens it). Only an open case renders a preview.
+    const caseHost = document.createElement('div');
+    caseHost.id = 'dice-case-panel';
+    caseHost.className = 'hud-panel hud-panel--dice-case';
+    caseHost.dataset.hudAnchor = 'none';
+    caseHost.setAttribute('role', 'region');
+    caseHost.setAttribute('aria-label', 'Dice case');
+    let diceCasePanel = null;
+    let diceCaseLoading = false;
+    let diceCaseWanted = false;
+    const loadDiceCase = async () => {
+        if (diceCasePanel || diceCaseLoading) return;
+        diceCaseLoading = true;
+        try {
+            const { createDiceCasePanel } = await import('../ui/DiceCasePanel.js');
+            diceCasePanel = createDiceCasePanel({
+                getDiceSet: getActiveDiceSet,
+                onEntryChange: (dieKey, patch) => setDieAppearance(dieKey, patch),
+                getTemplateMesh: (type) => ensureDressedTemplate(type),
+                buildPreviewMaterials,
+                getEnvMap: () => scene.environment ?? null,
+                getQualityProfile: () =>
+                    callbacks.qualityProfile ?? callbacks.app?.qualityProfile ?? null,
+            });
+            caseHost.appendChild(diceCasePanel.body);
+            diceCasePanel.setOpen(diceCaseWanted);
+        } finally {
+            diceCaseLoading = false;
+        }
+    };
+    ui.dock.add({
+        id: 'case',
+        title: 'Dice Case',
+        label: 'Case',
+        icon: '🎨',
+        el: caseHost,
+        order: 20,
+        onOpenChange: (open) => {
+            diceCaseWanted = open;
+            if (diceCasePanel) diceCasePanel.setOpen(open);
+            else if (open) void loadDiceCase();
+        },
     });
     orchestrator.scheduler.register(
         'updates',
         'diceCasePreview',
         ({ deltaTime }) => {
-            diceCasePanel.updatePreview(deltaTime);
+            diceCasePanel?.updatePreview(deltaTime);
         },
         { priority: -20 }
     );
@@ -366,6 +402,5 @@ async function buildTiers(
         diceJailProp: context.state.diceJailProp,
         characterSheetProp: context.state.characterSheetProp,
         tierRenderStats,
-        diceCasePanel,
     };
 }

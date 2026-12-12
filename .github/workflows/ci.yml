@@ -452,6 +452,7 @@ jobs:
                     # until `npm run fixture:world` is re-run and committed.
                     - check:world-fixture
                     - test:a11y
+                    - test:panel-dock
                     - test:mobile-touch
                     - verify:clutter-unification
         steps:

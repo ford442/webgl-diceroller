@@ -88,6 +88,7 @@
         "test:wasm-authoritative": "node tests/wasm-authoritative.js",
         "test:wasm-gameplay-loop": "node tests/wasm-gameplay-loop.mjs",
         "test:a11y": "node tests/a11y.js",
+        "test:panel-dock": "node tests/panel-dock.js",
         "test:layout": "node tests/layout-matrix.js",
         "fixture:world": "tsx --conditions=source scripts/export-collider-fixture.mjs",
         "check:world-fixture": "tsx --conditions=source scripts/export-collider-fixture.mjs --check",
