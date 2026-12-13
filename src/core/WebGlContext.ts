@@ -234,6 +234,46 @@ export interface WebGlRendererArgs {
     shadows?: ContextShadows;
 }
 
+/**
+ * Attribute ladder for constrained / virtualized GPUs: the requested bag first,
+ * then no MSAA + low-power, then the bare minimum (no xrCompatible, default
+ * power). Three r181's WebGLRenderer is WebGL2-only, so there is no WebGL1 rung.
+ * Each attempt uses a fresh canvas (a canvas that failed keeps that state).
+ */
+export function getRelaxedWebGlAttributeLadder(
+    requested: TavernWebGlContextAttributes
+): WebGLContextAttributes[] {
+    return [
+        requested,
+        { ...requested, antialias: false, powerPreference: 'low-power' },
+        {
+            alpha: requested.alpha,
+            depth: true,
+            antialias: false,
+            powerPreference: 'default',
+            failIfMajorPerformanceCaveat: false,
+        },
+    ];
+}
+
+export function acquireWebGl2Context(
+    requested: TavernWebGlContextAttributes,
+    createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas')
+): { canvas: HTMLCanvasElement | null; context: WebGL2RenderingContext | null; attempt: number } {
+    const ladder = getRelaxedWebGlAttributeLadder(requested);
+    for (let attempt = 0; attempt < ladder.length; attempt++) {
+        const canvas = createCanvas();
+        let context: WebGL2RenderingContext | null = null;
+        try {
+            context = canvas.getContext('webgl2', ladder[attempt]);
+        } catch {
+            context = null;
+        }
+        if (context) return { canvas, context, attempt };
+    }
+    return { canvas: null, context: null, attempt: -1 };
+}
+
 export function createWebGlRenderer({
     antialias,
     width,
@@ -253,10 +293,15 @@ export function createWebGlRenderer({
         alpha,
     });
     const params = getWebGlRendererParameters({ antialias, xrCompatible, powerPreference, alpha });
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('webgl2', contextAttributes);
-    if (!context) {
+    const { canvas, context, attempt } = acquireWebGl2Context(contextAttributes);
+    if (!context || !canvas) {
         throw new Error('Unable to create WebGL2 context with tavern attributes');
+    }
+    if (attempt > 0) {
+        console.warn(
+            `[WebGlContext] WebGL2 created only with relaxed attributes (step ${attempt})`
+        );
+        fallbackReason = fallbackReason ?? `webgl2-relaxed-attributes-${attempt}`;
     }
     const renderer = new THREE.WebGLRenderer({
         canvas,
